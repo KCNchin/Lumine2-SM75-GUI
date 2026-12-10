@@ -9,6 +9,15 @@ $ErrorActionPreference = "Stop"
 Write-Host "source: $Source"
 Write-Host "target: $Target"
 
+# The target is rebuilt from scratch, but its .git must survive: losing it
+# would make later git calls fall through to a parent repository.
+$gitBackup = $null
+if (Test-Path -LiteralPath (Join-Path $Target ".git")) {
+    $gitBackup = Join-Path $env:TEMP ("lumine2-git-" + [guid]::NewGuid().ToString("N"))
+    Move-Item -LiteralPath (Join-Path $Target ".git") -Destination $gitBackup
+    Write-Host "preserving .git during rebuild"
+}
+
 if (Test-Path -LiteralPath $Target) {
     Write-Host "cleaning existing target"
     Remove-Item -LiteralPath $Target -Recurse -Force
@@ -76,4 +85,8 @@ Get-ChildItem -LiteralPath $Target -Recurse -File |
 
 $files = (Get-ChildItem -LiteralPath $Target -Recurse -File).Count
 $size = [math]::Round(((Get-ChildItem -LiteralPath $Target -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+if ($gitBackup) {
+    Move-Item -LiteralPath $gitBackup -Destination (Join-Path $Target ".git")
+    Write-Host "restored .git"
+}
 Write-Host "assembled: $files files, $size MB"

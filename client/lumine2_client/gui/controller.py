@@ -220,11 +220,32 @@ def fetch_health(server_url: str, timeout: float = 3.0) -> tuple[dict[str, Any],
     return body, (time.monotonic() - started) * 1000.0
 
 
+CLIENT_EXE_NAME = "Lumine2-client.exe"
+
+
+def resolve_client_entry(settings: GuiSettings) -> tuple[Path, list[str], Path]:
+    """Locate the Client in a source checkout or in the packaged layout.
+
+    Returns ``(program, leading_arguments, working_directory)``. Packaged
+    releases ship ``client/Lumine2-client.exe``; source checkouts run
+    ``client/run.py`` with the configured interpreter.
+    """
+    roots = [CLIENT_ROOT, CLIENT_ROOT / "client", CLIENT_ROOT.parent / "client"]
+    for root in roots:
+        exe = root / CLIENT_EXE_NAME
+        if exe.is_file():
+            return exe, [], root
+    for root in roots:
+        run_py = root / "run.py"
+        if run_py.is_file():
+            return settings.resolved_python(), [str(run_py)], root
+    searched = ", ".join(str(root / CLIENT_EXE_NAME) for root in roots)
+    raise FileNotFoundError(f"找不到 Client 入口（已查找: {searched}）")
+
+
 def build_launch(settings: GuiSettings, *, when: datetime | None = None) -> ClientLaunch:
-    """Build the exact run.py invocation used by the CLI."""
-    run_py = CLIENT_ROOT / "run.py"
-    if not run_py.is_file():
-        raise FileNotFoundError(f"找不到 Client 入口: {run_py}")
+    """Build the exact Client invocation used by the CLI."""
+    program, prefix, working_directory = resolve_client_entry(settings)
     instruction = settings.instruction.strip()
     if not instruction:
         raise ValueError("任务指令不能为空")
@@ -236,7 +257,7 @@ def build_launch(settings: GuiSettings, *, when: datetime | None = None) -> Clie
         execution_path = execution_dir / f"gui_{stamp}_{int(time.time() * 1000) % 1000:03d}.jsonl"
 
     arguments = [
-        str(run_py),
+        *prefix,
         "--game", settings.game,
         "--instruction", instruction,
         "--start-delay", f"{settings.start_delay:g}",
@@ -262,10 +283,10 @@ def build_launch(settings: GuiSettings, *, when: datetime | None = None) -> Clie
     environment.pop("LUMINE_INPUT_BRIDGE", None)
 
     return ClientLaunch(
-        program=settings.resolved_python(),
+        program=program,
         arguments=arguments,
         environment=environment,
-        working_directory=CLIENT_ROOT,
+        working_directory=working_directory,
         execution_path=execution_path,
     )
 

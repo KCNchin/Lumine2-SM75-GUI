@@ -245,123 +245,189 @@ class CoreBars(QWidget):
             painter.drawRoundedRect(QRectF(x, y, width, height), 2, 2)
 
 
-class InputVisualizer(QWidget):
-    """Keyboard and mouse drawing with the current model action highlighted."""
+def mouse_vector(dx: float, dy: float, radius: float, full_scale: float = 120.0) -> tuple[float, float]:
+    """Offset of the drag dot for a mouse delta, clamped to ``radius`` pixels."""
+    if not dx and not dy:
+        return 0.0, 0.0
+    scale = radius / max(1.0, full_scale)
+    offset_x, offset_y = dx * scale, dy * scale
+    length = (offset_x ** 2 + offset_y ** 2) ** 0.5
+    if length > radius:
+        factor = radius / length
+        offset_x, offset_y = offset_x * factor, offset_y * factor
+    return offset_x, offset_y
 
-    _ROWS = (
-        (("Esc", 1.2), ("1", 1.0), ("2", 1.0), ("3", 1.0), ("4", 1.0),
-         ("Q", 1.0), ("W", 1.0), ("E", 1.0), ("R", 1.0)),
-        (("Tab", 1.2), ("A", 1.0), ("S", 1.0), ("D", 1.0), ("F", 1.0),
-         ("G", 1.0), ("H", 1.0), ("M", 1.0)),
-        (("Shift", 1.5), ("Z", 1.0), ("X", 1.0), ("C", 1.0), ("V", 1.0),
-         ("B", 1.0), ("N", 1.0), ("Space", 2.8)),
-        (("Ctrl", 1.3), ("Alt", 1.1), ("↑", 1.0), ("←", 1.0), ("↓", 1.0), ("→", 1.0)),
+
+KEY_ALIASES = {
+    "SPACE": "Space", " ": "Space", "ESC": "Esc", "ESCAPE": "Esc",
+    "CONTROL": "Ctrl", "CTRL": "Ctrl", "SHIFT": "Shift", "ALT": "Alt",
+    "UP": "↑", "DOWN": "↓", "LEFT": "←", "RIGHT": "→",
+    "RETURN": "Enter", "ENTER": "Enter", "BACKSPACE": "Backspace",
+}
+
+
+class InputVisualizer(QWidget):
+    """Full keyboard plus a mouse pad with a drag-vector circle."""
+
+    # (label, width in key units); rows are left aligned against the widest row.
+    KEYBOARD_ROWS = (
+        (("Esc", 1.3), ("F1", 1.0), ("F2", 1.0), ("F3", 1.0), ("F4", 1.0),
+         ("F5", 1.0), ("F6", 1.0), ("F7", 1.0), ("F8", 1.0), ("F9", 1.0),
+         ("F10", 1.0), ("F11", 1.0), ("F12", 1.0), ("PrtSc", 1.2),
+         ("Del", 1.0)),
+        (("`", 1.0), ("1", 1.0), ("2", 1.0), ("3", 1.0), ("4", 1.0), ("5", 1.0),
+         ("6", 1.0), ("7", 1.0), ("8", 1.0), ("9", 1.0), ("0", 1.0), ("-", 1.0),
+         ("=", 1.0), ("Backspace", 2.2)),
+        (("Tab", 1.6), ("Q", 1.0), ("W", 1.0), ("E", 1.0), ("R", 1.0), ("T", 1.0),
+         ("Y", 1.0), ("U", 1.0), ("I", 1.0), ("O", 1.0), ("P", 1.0), ("[", 1.0),
+         ("]", 1.0), ("\\", 1.4)),
+        (("Caps", 1.9), ("A", 1.0), ("S", 1.0), ("D", 1.0), ("F", 1.0), ("G", 1.0),
+         ("H", 1.0), ("J", 1.0), ("K", 1.0), ("L", 1.0), (";", 1.0), ("'", 1.0),
+         ("Enter", 2.2)),
+        (("Shift", 2.4), ("Z", 1.0), ("X", 1.0), ("C", 1.0), ("V", 1.0), ("B", 1.0),
+         ("N", 1.0), ("M", 1.0), (",", 1.0), (".", 1.0), ("/", 1.0),
+         ("Shift", 2.7)),
+        (("Ctrl", 1.4), ("Win", 1.2), ("Alt", 1.2), ("Space", 6.4), ("Alt", 1.2),
+         ("Win", 1.2), ("Menu", 1.2), ("Ctrl", 1.4)),
+    )
+    NAV_ROWS = (
+        (("Ins", 1.0), ("Home", 1.0), ("PgUp", 1.0)),
+        (("Del", 1.0), ("End", 1.0), ("PgDn", 1.0)),
+        (("", 1.0), ("↑", 1.0), ("", 1.0)),
+        (("←", 1.0), ("↓", 1.0), ("→", 1.0)),
     )
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._details = ActionDetails()
-        self.setMinimumHeight(140)
-        self.setMaximumHeight(170)
-        self.setMinimumWidth(360)
+        self.setMinimumHeight(190)
+        self.setMaximumHeight(235)
+        self.setMinimumWidth(420)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
 
     def set_action(self, details: ActionDetails | None) -> None:
         self._details = details or ActionDetails()
         self.update()
 
+    # -- geometry helpers -------------------------------------------------
+
+    @staticmethod
+    def pressed_labels(keys) -> set[str]:
+        labels = set()
+        for key in keys:
+            name = str(key).strip().upper()
+            labels.add(KEY_ALIASES.get(name, name).upper())
+        return labels
+
+    # -- painting ---------------------------------------------------------
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        width = self.width()
-        height = self.height()
-        keyboard_width = max(280.0, width * 0.70)
+        width, height = self.width(), self.height()
+        keyboard_width = max(360.0, width * 0.76)
         self._draw_keyboard(painter, QRectF(2, 18, keyboard_width - 8, height - 24))
-        self._draw_mouse(painter, QRectF(keyboard_width + 8, 18, width - keyboard_width - 10,
+        self._draw_mouse(painter, QRectF(keyboard_width + 6, 18, width - keyboard_width - 10,
                                          height - 24))
         painter.setPen(QColor("#667c91"))
         painter.setFont(QFont("Microsoft YaHei UI", 8))
-        painter.drawText(QRectF(2, 0, keyboard_width, 16), Qt.AlignmentFlag.AlignLeft,
-                         "键盘")
-        painter.drawText(QRectF(keyboard_width + 8, 0, width - keyboard_width, 16),
+        painter.drawText(QRectF(2, 0, keyboard_width, 16), Qt.AlignmentFlag.AlignLeft, "键盘")
+        painter.drawText(QRectF(keyboard_width + 6, 0, width - keyboard_width, 16),
                          Qt.AlignmentFlag.AlignLeft, "鼠标")
 
-    def _draw_keyboard(self, painter: QPainter, area: QRectF) -> None:
+    @classmethod
+    def key_rects(cls, area: QRectF) -> list[tuple[str, QRectF]]:
+        """Every key rectangle for the given drawing area (also used by tests)."""
         if area.width() <= 0 or area.height() <= 0:
-            return
-        rows = self._ROWS
-        gap = 3.0
-        max_units = max(sum(unit for _, unit in row) for row in rows)
-        key_height = min(25.0, (area.height() - gap * (len(rows) - 1)) / len(rows))
-        rows_height = key_height * len(rows) + gap * (len(rows) - 1)
-        top = area.top() + max(0.0, (area.height() - rows_height) / 2)
-        pressed = {key.upper() for key in self._details.keys}
+            return []
+        rows = cls.KEYBOARD_ROWS
+        gap = 2.0
+        main_units = max(sum(unit for _, unit in row) for row in rows)
+        nav_units = max(sum(unit for _, unit in row) for row in cls.NAV_ROWS) + 0.6
+        total_units = main_units + nav_units
+        unit_width = area.width() / max(1.0, total_units)
+        key_height = min(22.0, (area.height() - gap * (len(rows) - 1)) / len(rows))
+        rects: list[tuple[str, QRectF]] = []
         for row_index, row in enumerate(rows):
-            units = sum(unit for _, unit in row)
-            available = area.width() - gap * (len(row) - 1)
-            unit_width = available / max_units if max_units else 0
-            row_width = unit_width * units + gap * (len(row) - 1)
-            x = area.left() + max(0.0, (area.width() - row_width) / 2)
-            y = top + row_index * (key_height + gap)
+            y = area.top() + row_index * (key_height + gap)
+            x = area.left()
             for label, unit in row:
-                key_width = unit_width * unit
-                rect = QRectF(x, y, key_width, key_height)
-                active = label.upper() in pressed
-                painter.setPen(QPen(QColor("#6b8cff") if active else QColor("#26394b"), 1.2))
-                painter.setBrush(QColor("#6b8cff") if active else QColor("#111e2a"))
-                painter.drawRoundedRect(rect, 4, 4)
-                painter.setPen(QColor("#08101c") if active else QColor("#9db5cc"))
-                font_size = 8 if len(label) <= 2 else 7
-                painter.setFont(QFont("Segoe UI", font_size,
-                                      QFont.Weight.Bold if active else QFont.Weight.Normal))
-                painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
-                x += key_width + gap
+                rects.append((label, QRectF(x, y, unit_width * unit - gap, key_height)))
+                x += unit_width * unit
+        nav_left = area.left() + unit_width * (main_units + 0.6)
+        nav_unit = min(unit_width * 1.05, (area.width() - unit_width * (main_units + 0.6)) / 3.0)
+        for row_index, row in enumerate(cls.NAV_ROWS):
+            y = area.top() + (row_index + 2) * (key_height + gap)
+            for column, (label, _unit) in enumerate(row):
+                if not label:
+                    continue
+                rects.append((label, QRectF(nav_left + column * nav_unit, y,
+                                            nav_unit - gap, key_height)))
+        return rects
+
+    def _draw_keyboard(self, painter: QPainter, area: QRectF) -> None:
+        pressed = self.pressed_labels(self._details.keys)
+        for label, rect in self.key_rects(area):
+            self._draw_key(painter, rect, label, label.upper() in pressed)
+
+    def _draw_key(self, painter: QPainter, rect: QRectF, label: str, active: bool) -> None:
+        painter.setPen(QPen(QColor("#6b8cff") if active else QColor("#26394b"), 1.0))
+        painter.setBrush(QColor("#6b8cff") if active else QColor("#111e2a"))
+        painter.drawRoundedRect(rect, 3.5, 3.5)
+        painter.setPen(QColor("#08101c") if active else QColor("#9db5cc"))
+        size = 6.5 if len(label) <= 2 else 6.0
+        painter.setFont(QFont("Segoe UI", size, QFont.Weight.Bold if active
+                              else QFont.Weight.Normal))
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, label)
 
     def _draw_mouse(self, painter: QPainter, area: QRectF) -> None:
-        body_width = min(66.0, area.width() - 4)
-        body_height = min(104.0, area.height() - 10)
-        if body_width <= 0 or body_height <= 0:
+        radius = min(area.width(), area.height() - 26) / 2 - 6
+        if radius < 20:
             return
-        x = area.left() + (area.width() - body_width) / 2
-        y = area.top() + 2
-        body = QRectF(x, y, body_width, body_height)
+        center = QPointF(area.center().x(), area.top() + 12 + radius)
         painter.setPen(QPen(QColor("#2a4054"), 1.4))
         painter.setBrush(QColor("#0f1a24"))
-        painter.drawRoundedRect(body, body_width / 2, body_width / 2)
+        painter.drawEllipse(center, radius, radius)
+        painter.setPen(QPen(QColor("#1d2f40"), 1.0, Qt.PenStyle.DashLine))
+        painter.drawLine(QPointF(center.x() - radius, center.y()),
+                         QPointF(center.x() + radius, center.y()))
+        painter.drawLine(QPointF(center.x(), center.y() - radius),
+                         QPointF(center.x(), center.y() + radius))
+
+        dx, dy = self._details.dx, self._details.dy
+        offset_x, offset_y = mouse_vector(dx, dy, radius)
+        dot = QPointF(center.x() + offset_x, center.y() + offset_y)
+        if offset_x or offset_y:
+            painter.setPen(QPen(QColor("#58d5c0"), 2.0))
+            painter.drawLine(center, dot)
+            painter.setBrush(QColor("#58d5c0"))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawEllipse(dot, 4.5, 4.5)
+        else:
+            painter.setBrush(QColor("#33506a"))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawEllipse(center, 3.0, 3.0)
 
         buttons = self._details.buttons
-        top_height = body_height * 0.46
-        left = QRectF(x + 2, y + 2, body_width / 2 - 3, top_height)
-        right = QRectF(x + body_width / 2 + 1, y + 2, body_width / 2 - 3, top_height)
-        painter.setPen(QPen(QColor("#26394b"), 1))
-        painter.setBrush(QColor("#6b8cff") if "LMB" in buttons else QColor("#172534"))
-        painter.drawRoundedRect(left, 7, 7)
-        painter.setBrush(QColor("#6b8cff") if "RMB" in buttons else QColor("#172534"))
-        painter.drawRoundedRect(right, 7, 7)
-        wheel = QRectF(x + body_width / 2 - 3.5, y + body_height * 0.22, 7, 18)
-        painter.setBrush(QColor("#f6c177") if "MB" in buttons else QColor("#0b141d"))
-        painter.drawRoundedRect(wheel, 3, 3)
-        painter.setPen(QColor("#08101c") if "LMB" in buttons else QColor("#8195aa"))
-        painter.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
-        painter.drawText(left, Qt.AlignmentFlag.AlignCenter, "L")
-        painter.setPen(QColor("#08101c") if "RMB" in buttons else QColor("#8195aa"))
-        painter.drawText(right, Qt.AlignmentFlag.AlignCenter, "R")
+        labels = (("LMB", "左"), ("RMB", "右"), ("MB", "中"))
+        chip_width = min(42.0, (area.width() - 8) / 3)
+        chip_y = center.y() + radius + 4
+        for index, (name, text) in enumerate(labels):
+            active = name in buttons
+            rect = QRectF(area.left() + 2 + index * (chip_width + 2), chip_y, chip_width, 14)
+            painter.setPen(QPen(QColor("#6b8cff") if active else QColor("#26394b"), 1.0))
+            painter.setBrush(QColor("#6b8cff") if active else QColor("#111e2a"))
+            painter.drawRoundedRect(rect, 3, 3)
+            painter.setPen(QColor("#08101c") if active else QColor("#8195aa"))
+            painter.setFont(QFont("Microsoft YaHei UI", 7,
+                                  QFont.Weight.Bold if active else QFont.Weight.Normal))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
-        dx, dy, wheel_value = self._details.dx, self._details.dy, self._details.wheel
-        if dx or dy:
-            center = QPointF(area.right() - 8, area.top() + 18)
-            length = 14.0
-            end = QPointF(center.x() + max(-length, min(length, dx / 8)),
-                          center.y() + max(-length, min(length, dy / 8)))
-            painter.setPen(QPen(QColor("#58d5c0"), 2))
-            painter.drawLine(center, end)
-            painter.drawEllipse(end, 2.2, 2.2)
-            painter.setPen(QColor("#58d5c0"))
-            painter.setFont(QFont("Segoe UI", 7))
-            painter.drawText(QRectF(area.left(), area.bottom() - 16, area.width(), 14),
-                             Qt.AlignmentFlag.AlignCenter, f"{dx:+d},{dy:+d}")
-        if wheel_value:
+        painter.setPen(QColor("#58d5c0") if (dx or dy) else QColor("#667c91"))
+        painter.setFont(QFont("Segoe UI", 7))
+        painter.drawText(QRectF(area.left(), chip_y + 16, area.width(), 12),
+                         Qt.AlignmentFlag.AlignCenter, f"dx {dx:+d}  dy {dy:+d}")
+        if self._details.wheel:
             painter.setPen(QColor("#f6c177"))
-            painter.setFont(QFont("Segoe UI", 7))
-            painter.drawText(QRectF(area.left(), area.bottom() - 28, area.width(), 12),
-                             Qt.AlignmentFlag.AlignCenter, f"滚轮 {wheel_value:+d}")
+            painter.drawText(QRectF(area.left(), chip_y + 28, area.width(), 12),
+                             Qt.AlignmentFlag.AlignCenter, f"滚轮 {self._details.wheel:+d}")

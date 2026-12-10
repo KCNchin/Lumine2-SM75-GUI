@@ -33,6 +33,8 @@ setsid bash start.sh --idle-reset-secs 3600 \
 
 ## 双卡与 SLI
 
+本项目按**双 GPU 卡**布局设计与实测：GPU0 游戏/桌面，GPU1 模型。
+
 - **SLI 开启时显存是镜像记账**：在 `cuda:1` 分配 1 GB，两张卡的 `nvidia-smi` 同时 +157 MiB；
   可用显存并不叠加，且游戏渲染跨两张卡。
 - 关闭 SLI 并执行一次 `wsl --shutdown` 后，两卡才独立。推荐布局：**模型 GPU1、游戏/桌面 GPU0**

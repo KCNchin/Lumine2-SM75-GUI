@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.1.1 — 2026-12-10
+
+修复：打包版 GUI 找不到 Client 入口（`app/run.py` 不存在）。
+
+- 新增 `Lumine2-client.exe`（PyInstaller），随 `app/client/` 一起分发，GUI 优先调用它。
+- 修复 `app.py` 因错误转码导致的语法损坏（冻结版 `No module named lumine2_client.gui.app` 的根因）。
+- 性能页输入可视化：完整键盘布局（F1–F12、数字、字母、修饰键、方向键/编辑区）+ 鼠标圆圈显示拖动距离与方向、按键高亮。
+- 文档明确写出**双 GPU 卡**布局：GPU0 游戏/桌面、GPU1 模型。
+- `resolve_client_entry()` 支持三种布局：同目录 exe、`client/` 子目录、源码 `run.py`。
+- 错误信息会列出实际查找过的路径。
+- 新增测试 `test_build_launch_prefers_packaged_client_exe`（全量 172 项通过）。
+
 ## v0.1.0 — 2026-12-10
 
 首个可发布版本。

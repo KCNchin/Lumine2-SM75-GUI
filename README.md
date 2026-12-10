@@ -10,10 +10,13 @@ PySide6 图形界面 + Windows 客户端 + WSL2 模型服务，针对 **RTX 2080
 ## 功能
 
 - **一个窗口管全部**：启动/停止 WSL 模型服务、启动/停止 Windows Client、查看日志与性能、浏览长期记忆。
+- **启动即提权**：EXE 内嵌 `requireAdministrator` 清单，双击时由 Windows 弹出 UAC，以管理员身份运行（操控 High 完整性游戏必需）。
 - **环境自检**：WSL2、发行版、Server 源码、venv、模型权重、CUDA GPU、systemd 服务、`/health`、Client 解释器逐项检查，并给出修复建议。
 - **EXE 直接运行**：`app/Lumine2-SM75-GUI.exe`（随 **Release 的 zip** 分发；本仓库只保留源码，
-  不含构建产物与 `_internal` 运行时）。
+  不含构建产物与 `_internal` 运行时）。客户端也已打包为 `app/client/Lumine2-client.exe`，
+  GUI 会自动找到并启动它，无需安装 Python。
 - **SM75 支持**：INT8 W8A8/W8A16、M<17 padding、BF16 KV、portable SDPA + bottom-right mask、64KB shared memory tile、eager ViT。
+- **双 GPU 布局**：GPU0 跑游戏与桌面、GPU1 跑模型（`CUDA_VISIBLE_DEVICES=1`），两卡各自拥有完整 22 GB；SLI 需关闭。
 - **长期记忆**（可选）：SQLite + FTS5 落盘，RAM 缓存；每局写确定性摘要，下一局按目标检索注入 system prompt。
 - **SYSTEM Client + DXGI**：绕过 Windows UIPI 对 High 完整性游戏的输入拦截（详见 `docs/SM75_NOTES.zh-CN.md`）。
 
@@ -55,13 +58,15 @@ Lumine2-SM75-GUI/
 
 ## 硬件与实测
 
+**本项目按“双 GPU 卡”布局设计与实测**：一张卡跑模型，另一张卡跑游戏与桌面。
+
 | 项目 | 结果 |
 |---|---|
-| GPU | 2 × RTX 2080 Ti 22 GB（SLI 已关闭） |
-| 模型卡 | GPU1，权重约 11.9 GB，`arch=sm75`、`tp=1`、`max_len=32768` |
+| GPU | **2 × RTX 2080 Ti 22 GB**（SLI 必须关闭） |
+| 模型卡 | GPU1（`CUDA_VISIBLE_DEVICES=1`），权重约 11.9 GB，`arch=sm75`、`tp=1`、`max_len=32768` |
 | 游戏卡 | GPU0（接显示器），实测 1080p 运行 |
 | 启动耗时 | systemd 启动到 `/health` 200 约 35–60 秒 |
-| 双卡分离 | SLI 开启时显存镜像，关闭后两卡独立；TP2 在 SM75 上不可用 |
+| 双卡分离 | SLI 开启时显存镜像且游戏跨卡渲染；关闭后两卡独立。SM75 不支持 TP2 |
 
 ## 许可
 

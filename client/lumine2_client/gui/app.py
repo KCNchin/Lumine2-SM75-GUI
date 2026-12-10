@@ -32,7 +32,7 @@ from lumine2_client.paths import CLIENT_ROOT
 
 
 APP_NAME = "Lumine2-SM75-GUI"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 # Community port. The UI deliberately carries no upstream artwork or wordmark.
 UPSTREAM_CREDIT = ("非官方社区移植 · 上游 LumineResearch/Lumine2（Apache-2.0）"
                    " · 界面思路参考 zaodonganqi/Lumine2-desktop")
@@ -322,6 +322,7 @@ class MainWindow(QMainWindow):
             self, "关于与致谢",
             f"{APP_NAME} v{APP_VERSION}\n\n"
             "非官方社区移植，与 LumineResearch 无隶属关系。\n\n"
+            "硬件：双 GPU 卡，GPU0 游戏/桌面、GPU1 模型（CUDA_VISIBLE_DEVICES=1）。\n\n"
             "上游：LumineResearch/Lumine2（Apache-2.0）\n"
             "  server/ 与 client/ 派生自上游；SM75 补丁由本社区贡献。\n"
             "Ampere INT8 补丁：上游 PR #24 的作者。\n"

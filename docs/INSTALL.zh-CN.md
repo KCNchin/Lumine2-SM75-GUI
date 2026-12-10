@@ -70,7 +70,8 @@ curl -s localhost:8000/health | head -c 200
 
 两种方式：
 
-- **EXE**：双击 `app/Lumine2-SM75-GUI.exe`（首次运行会在同目录生成 `gui_settings.json`）。
+- **EXE**：双击 `app/Lumine2-SM75-GUI.exe`；程序会请求 UAC 并以管理员身份运行（首次运行会在同目录生成 `gui_settings.json`）。
+  解压后请保持 `app/` 与 `app/client/` 的相对位置：GUI 会自动调用 `app/client/Lumine2-client.exe`。
 - **源码**：`cd client && powershell -ExecutionPolicy Bypass -File run_gui.ps1 -Admin`。
 
 进入「环境」页 → “重新检测”，应看到 9 项 ✅：

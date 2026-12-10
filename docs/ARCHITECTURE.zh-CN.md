@@ -32,6 +32,7 @@
 ## 为什么 Server 在 WSL2
 
 上游服务端是 Linux 优先的（`bash start.sh`、CUDA kernel、Triton 路径）。SM75 的补丁也都在 Linux 路径上，
+本项目按**双 GPU 卡**布局：GPU0 接显示器跑游戏与桌面，GPU1 通过 WSL2 直通给模型，两卡各自拥有完整 22 GB。
 所以 Windows 侧只跑 GUI 与 Client，模型跑在 WSL2 并直通 GPU。GUI 本身不依赖 WSL——
 只要 `MODEL_API_URL` 指向一台可达的服务端，也可以连远程 Linux 机器。
 

@@ -32,7 +32,7 @@ New-Item -ItemType Directory -Path $work, $spec, $dist -Force | Out-Null
 Push-Location $client
 try {
     $arguments = @(
-        "--noconfirm", "--windowed", "--name", "Lumine2-SM75-GUI",
+        "--noconfirm", "--windowed", "--uac-admin", "--name", "Lumine2-SM75-GUI",
         "--distpath", $dist, "--workpath", $work, "--specpath", $spec,
         "--add-data", "$(Join-Path $client 'prompts');prompts",
         "--collect-submodules", "lumine2_client",
@@ -46,6 +46,41 @@ try {
 } finally {
     Pop-Location
 }
+
+Write-Host "building the client executable"
+$clientStage = Join-Path $env:TEMP ("lumine2-client-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $clientStage -Force | Out-Null
+Push-Location $client
+try {
+    $clientArgs = @(
+        "--noconfirm", "--console", "--uac-admin", "--name", "Lumine2-client",
+        "--distpath", $clientStage, "--workpath", $work, "--specpath", $spec,
+        "--add-data", "$(Join-Path $client 'prompts');prompts",
+        "--collect-submodules", "lumine2_client",
+        "--exclude-module", "tkinter",
+        "--exclude-module", "matplotlib",
+        (Join-Path $client "run.py")
+    )
+    & $Python -m PyInstaller @clientArgs
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller (client) failed with $LASTEXITCODE" }
+} finally {
+    Pop-Location
+}
+
+$clientTarget = Join-Path $dist "client"
+New-Item -ItemType Directory -Path $clientTarget -Force | Out-Null
+$clientNested = Join-Path $clientStage "Lumine2-client"
+if (Test-Path -LiteralPath $clientNested) {
+    Get-ChildItem -LiteralPath $clientNested -Force | ForEach-Object {
+        Move-Item -LiteralPath $_.FullName -Destination $clientTarget -Force
+    }
+}
+Copy-Item -LiteralPath (Join-Path $client "config.json") -Destination $clientTarget -Force
+Remove-Item -LiteralPath $clientStage -Recurse -Force -ErrorAction SilentlyContinue
+$clientExe = Join-Path $clientTarget "Lumine2-client.exe"
+if (-not (Test-Path -LiteralPath $clientExe)) { throw "client executable missing: $clientExe" }
+$clientSize = [math]::Round((Get-Item -LiteralPath $clientExe).Length / 1MB, 1)
+Write-Host "built: $clientExe ($clientSize MB)"
 
 # PyInstaller writes a one-folder bundle into a subdirectory; flatten it so the
 # release keeps a single predictable app/ folder.

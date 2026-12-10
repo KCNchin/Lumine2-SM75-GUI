@@ -54,6 +54,67 @@ class GuiBackendTests(unittest.TestCase):
             self.assertEqual(launch.execution_path.name, "gui_20260102_030405.jsonl")
             self.assertEqual(launch.execution_path.parent, Path(directory))
 
+    def test_build_launch_prefers_packaged_client_exe(self):
+        from lumine2_client.gui import controller
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "app"
+            client_dir = app / "client"
+            client_dir.mkdir(parents=True)
+            exe = client_dir / "Lumine2-client.exe"
+            exe.write_bytes(b"")
+            settings = GuiSettings(instruction="向前走", execution_dir=directory)
+            original = controller.CLIENT_ROOT
+            controller.CLIENT_ROOT = app
+            try:
+                launch = controller.build_launch(settings)
+            finally:
+                controller.CLIENT_ROOT = original
+            self.assertEqual(launch.program, exe)
+            self.assertEqual(launch.working_directory, client_dir)
+            self.assertEqual(launch.arguments[0], "--game")
+            self.assertNotIn("run.py", launch.command_line)
+
+    def test_mouse_vector_matches_direction_and_clamps(self):
+        from lumine2_client.gui.widgets import mouse_vector
+
+        x, y = mouse_vector(60, 0, 50, 120)
+        self.assertAlmostEqual(x, 25.0)
+        self.assertAlmostEqual(y, 0.0)
+        x, y = mouse_vector(0, -120, 40)
+        self.assertAlmostEqual(x, 0.0)
+        self.assertAlmostEqual(y, -40.0)
+        self.assertAlmostEqual(mouse_vector(1000, 0, 30)[0], 30.0)
+        self.assertEqual(mouse_vector(0, 0, 30), (0.0, 0.0))
+
+    def test_keyboard_layout_is_complete(self):
+        from lumine2_client.gui.widgets import InputVisualizer
+
+        labels = {label.upper() for row in InputVisualizer.KEYBOARD_ROWS for label, _ in row}
+        for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+            self.assertIn(letter, labels)
+        for digit in "0123456789":
+            self.assertIn(digit, labels)
+        for name in ("SPACE", "ENTER", "SHIFT", "CTRL", "ALT", "TAB", "BACKSPACE", "ESC"):
+            self.assertIn(name, labels)
+        nav = {label for row in InputVisualizer.NAV_ROWS for label, _ in row}
+        self.assertTrue({"↑", "↓", "←", "→"} <= nav)
+
+    def test_key_rects_fit_without_overlap(self):
+        from PySide6.QtCore import QRectF
+        from lumine2_client.gui.widgets import InputVisualizer
+
+        area = QRectF(0, 0, 900, 180)
+        rects = InputVisualizer.key_rects(area)
+        self.assertGreaterEqual(len(rects), 85)
+        for label, rect in rects:
+            self.assertTrue(area.contains(rect), f"{label} outside area: {rect}")
+            self.assertGreater(rect.width(), 0)
+            self.assertGreater(rect.height(), 0)
+        for index, (_label, first) in enumerate(rects):
+            for _other, second in rects[index + 1:]:
+                self.assertFalse(first.intersects(second), f"overlap: {first} / {second}")
+
     def test_wgc_launch_does_not_force_dxgi(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = GuiSettings(execution_dir=directory, python_path=sys.executable,
