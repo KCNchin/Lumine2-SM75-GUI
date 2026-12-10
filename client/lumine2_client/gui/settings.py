@@ -6,7 +6,7 @@ delete; missing or malformed values fall back to defaults.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 import json
 import os
 from pathlib import Path
@@ -67,6 +67,7 @@ class GuiSettings:
     wsl_distro: str = "Ubuntu-24.04"
     wsl_server_dir: str = "~/Lumine2/server"
     wsl_model_dir: str = "~/model/Lumine2"
+    server_env: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path | None = None) -> "GuiSettings":
@@ -106,6 +107,8 @@ class GuiSettings:
             wsl_distro=_as_text(raw.get("wsl_distro"), defaults.wsl_distro),
             wsl_server_dir=_as_text(raw.get("wsl_server_dir"), defaults.wsl_server_dir),
             wsl_model_dir=_as_text(raw.get("wsl_model_dir"), defaults.wsl_model_dir),
+            server_env={str(k): str(v) for k, v in raw.get("server_env", {}).items()}
+            if isinstance(raw.get("server_env"), dict) else {},
         )
 
     def save(self, path: Path | None = None) -> Path:

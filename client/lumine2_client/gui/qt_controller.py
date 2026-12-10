@@ -11,7 +11,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from lumine2_client.gui.controller import ClientLaunch, fetch_health
-from lumine2_client.gui import environment
+from lumine2_client.gui import environment, server_env
 from lumine2_client.gui.environment import SERVICE_NAME, WSL_EXE, WslSpec
 from lumine2_client.gui.settings import GuiSettings
 
@@ -116,6 +116,14 @@ class ServerController(QObject):
 
     def stop_service(self) -> None:
         self._run("stopping", self._unit_command("stop"), "模型服务已停止")
+
+    def apply_environment(self, env: dict) -> None:
+        command = server_env.apply_command(self._settings.wsl_distro, env)
+        self._run("applying", command, "模型参数已应用，服务重启中")
+
+    def reset_environment(self) -> None:
+        command = server_env.reset_command(self._settings.wsl_distro)
+        self._run("applying", command, "已恢复默认参数，服务重启中")
 
     def _run(self, state: str, command: list[str], success: str) -> None:
         if self._busy:

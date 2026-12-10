@@ -11,6 +11,7 @@ PySide6 图形界面 + Windows 客户端 + WSL2 模型服务，针对 **RTX 2080
 
 - **一个窗口管全部**：启动/停止 WSL 模型服务、启动/停止 Windows Client、查看日志与性能、浏览长期记忆。
 - **启动即提权**：EXE 内嵌 `requireAdministrator` 清单，双击时由 Windows 弹出 UAC，以管理员身份运行（操控 High 完整性游戏必需）。
+- **服务参数可改**：「环境」页可直接编辑 `MAX_LEN`、`FORCE_THINKING_STEPS`、`CUDA_VISIBLE_DEVICES` 等启动参数，写入 systemd drop-in 并重启服务，支持一键恢复默认。
 - **环境自检**：WSL2、发行版、Server 源码、venv、模型权重、CUDA GPU、systemd 服务、`/health`、Client 解释器逐项检查，并给出修复建议。
 - **EXE 直接运行**：`app/Lumine2-SM75-GUI.exe`（随 **Release 的 zip** 分发；本仓库只保留源码，
   不含构建产物与 `_internal` 运行时）。客户端也已打包为 `app/client/Lumine2-client.exe`，

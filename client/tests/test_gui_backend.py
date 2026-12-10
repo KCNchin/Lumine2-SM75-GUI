@@ -123,6 +123,34 @@ class GuiBackendTests(unittest.TestCase):
         self.assertEqual(decode_client_line(line.encode("gbk") + b"\r\n"), line)
         self.assertEqual(decode_client_line(b"\r\n"), "")
 
+    def test_server_env_validation_and_override(self):
+        from lumine2_client.gui import server_env
+
+        clean = server_env.validate_env({"MAX_LEN": "40960", "FORCE_THINKING_STEPS": "60",
+                                         "KV_CACHE_DTYPE": "BF16"})
+        self.assertEqual(clean["MAX_LEN"], "40960")
+        self.assertEqual(clean["KV_CACHE_DTYPE"], "bf16")
+        for bad in ({"MAX_LEN": "abc"}, {"MAX_LEN": "10"}, {"TP_SIZE": "2"},
+                    {"KV_CACHE_DTYPE": "fp8"}, {"CUDA_VISIBLE_DEVICES": "7"},
+                    {"1BAD": "1"}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                server_env.validate_env(bad)
+        text = server_env.build_override({"MAX_LEN": "32768", "FORCE_THINKING_STEPS": "60"})
+        self.assertIn("[Service]", text)
+        self.assertIn("Environment=MAX_LEN=32768", text)
+        self.assertIn("Environment=FORCE_THINKING_STEPS=60", text)
+
+    def test_server_env_commands_write_dropin_and_restart(self):
+        from lumine2_client.gui import server_env
+
+        command = " ".join(server_env.apply_command("Ubuntu-24.04", {"MAX_LEN": "32768"}))
+        self.assertIn("override.conf", command)
+        self.assertIn("daemon-reload", command)
+        self.assertIn("systemctl restart lumine2-server", command)
+        reset = " ".join(server_env.reset_command("Ubuntu-24.04"))
+        self.assertIn("rm -f", reset)
+        self.assertIn("systemctl restart lumine2-server", reset)
+
     def test_wgc_launch_does_not_force_dxgi(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = GuiSettings(execution_dir=directory, python_path=sys.executable,

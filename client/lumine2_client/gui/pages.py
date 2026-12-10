@@ -15,7 +15,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
-    QSizePolicy, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTextEdit,
+    QMessageBox, QSizePolicy, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTextEdit,
     QProgressBar, QVBoxLayout, QWidget, QHeaderView, QAbstractItemView,
 )
 
@@ -25,6 +25,7 @@ from lumine2_client.gui.controller import (
 )
 from lumine2_client.gui.settings import FRAME_SIZES, GuiSettings
 from lumine2_client.gui import environment
+from lumine2_client.gui import server_env
 from lumine2_client.gui.environment import WslSpec
 from lumine2_client.memory import MemorySettings, MemoryStore
 from lumine2_client.paths import CLIENT_ROOT, CONFIG_PATH
@@ -1211,6 +1212,8 @@ class EnvironmentPage(QWidget):
     start_requested = Signal()
     stop_requested = Signal()
     settings_changed = Signal()
+    server_env_apply = Signal(dict)
+    server_env_reset = Signal()
 
     def __init__(self, settings: GuiSettings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1222,6 +1225,7 @@ class EnvironmentPage(QWidget):
         outer.setSpacing(12)
         outer.addWidget(self._build_service())
         outer.addWidget(self._build_checks(), 1)
+        outer.addWidget(self._build_server_env())
         outer.addWidget(self._build_paths())
 
     # -- construction -----------------------------------------------------
@@ -1265,6 +1269,66 @@ class EnvironmentPage(QWidget):
         card.body.addWidget(self.table, 1)
         return card
 
+    def _build_server_env(self) -> SectionCard:
+        card = SectionCard("模型服务参数", "写入 systemd drop-in 后重启服务（加载约 40 秒）")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+        self.env_edits: dict[str, QLineEdit] = {}
+        for index, (key, label, default, hint) in enumerate(server_env.SERVER_ENV_FIELDS):
+            field = QLineEdit(self._settings.server_env.get(key, default))
+            field.setPlaceholderText(default)
+            if hint:
+                field.setToolTip(f"{key} · {hint}")
+            edit = QLabel(label)
+            edit.setObjectName("Muted")
+            grid.addWidget(edit, index, 0)
+            grid.addWidget(field, index, 1)
+            self.env_edits[key] = field
+        card.body.addLayout(grid)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        apply_btn = QPushButton("应用并重启")
+        apply_btn.clicked.connect(self._apply_server_env)
+        reset_btn = QPushButton("恢复默认")
+        reset_btn.setObjectName("Ghost")
+        reset_btn.clicked.connect(self._reset_server_env)
+        row.addWidget(apply_btn)
+        row.addWidget(reset_btn)
+        row.addStretch(1)
+        card.body.addLayout(row)
+        self.env_hint = muted("修改会重启 lumine2-server；正在运行的游戏会短暂失去模型。")
+        card.body.addWidget(self.env_hint)
+        return card
+
+    def _collect_server_env(self) -> dict:
+        values = {}
+        for key, field in self.env_edits.items():
+            text = field.text().strip()
+            if text:
+                values[key] = text
+        return server_env.validate_env(values)
+
+    def _apply_server_env(self) -> None:
+        try:
+            values = self._collect_server_env()
+        except ValueError as exc:
+            QMessageBox.warning(self, "参数无效", str(exc))
+            return
+        self.env_hint.setText("已提交，服务重启中…")
+        self.server_env_apply.emit(values)
+
+    def _reset_server_env(self) -> None:
+        answer = QMessageBox.question(
+            self, "恢复默认参数",
+            "将删除 GUI 写入的 systemd drop-in 并重启服务，继续吗？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.env_hint.setText("正在恢复默认…")
+        self.server_env_reset.emit()
+
     def _build_paths(self) -> SectionCard:
         card = SectionCard("WSL 路径", "与 packaging/install_server.sh 中的位置保持一致")
         form = QFormLayout()
@@ -1288,6 +1352,8 @@ class EnvironmentPage(QWidget):
         self.distro_edit.setText(settings.wsl_distro)
         self.server_edit.setText(settings.wsl_server_dir)
         self.model_edit.setText(settings.wsl_model_dir)
+        for key, field in getattr(self, "env_edits", {}).items():
+            field.setText(settings.server_env.get(key, server_env.DEFAULTS[key]))
 
     def _spec(self) -> WslSpec:
         return WslSpec(self.distro_edit.text().strip() or self._settings.wsl_distro,

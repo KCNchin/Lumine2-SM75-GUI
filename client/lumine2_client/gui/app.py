@@ -32,7 +32,7 @@ from lumine2_client.paths import CLIENT_ROOT
 
 
 APP_NAME = "Lumine2-SM75-GUI"
-APP_VERSION = "0.1.2"
+APP_VERSION = "0.1.3"
 # Community port. The UI deliberately carries no upstream artwork or wordmark.
 UPSTREAM_CREDIT = ("非官方社区移植 · 上游 LumineResearch/Lumine2（Apache-2.0）"
                    " · 界面思路参考 zaodonganqi/Lumine2-desktop")
@@ -247,6 +247,8 @@ class MainWindow(QMainWindow):
         self.settings_page.open_config_requested.connect(self.open_config_location)
         self.refresh_btn.clicked.connect(self.refresh_all)
         self.environment_page.start_requested.connect(self.start_server)
+        self.environment_page.server_env_apply.connect(self.apply_server_env)
+        self.environment_page.server_env_reset.connect(self.reset_server_env)
         self.environment_page.stop_requested.connect(self.stop_server)
         self.environment_page.settings_changed.connect(self.save_settings)
         self.server_controller.finished.connect(self._on_server_finished)
@@ -373,6 +375,24 @@ class MainWindow(QMainWindow):
         self._start_client()
 
     # -- model service (WSL2) ---------------------------------------------
+
+    def apply_server_env(self, env: dict) -> None:
+        self.settings = self.settings.copy(server_env=dict(env))
+        try:
+            self._persist_settings()
+        except OSError:
+            pass
+        self.environment_page.set_busy("应用参数…")
+        self.server_controller.apply_environment(env)
+
+    def reset_server_env(self) -> None:
+        self.settings = self.settings.copy(server_env={})
+        try:
+            self._persist_settings()
+        except OSError:
+            pass
+        self.environment_page.set_busy("恢复默认…")
+        self.server_controller.reset_environment()
 
     def start_server(self) -> None:
         self.keepalive.ensure()

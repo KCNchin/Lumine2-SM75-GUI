@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.3 — 2026-12-10
+
+- 「环境」页新增「模型服务参数」：可编辑 GPU 编号、上下文上限、强制思考间隔、思考历史轮数、
+  异步压缩、动作窗口、KV 类型、注意力后端、量化模式、TP_SIZE；保存后写入
+  `/etc/systemd/system/lumine2-server.service.d/override.conf` 并重启服务。
+- 参数校验（范围/枚举/TP_SIZE 只能为 1）与「恢复默认」按钮；设置持久化到 `gui_settings.json`。
+- 实测：应用后 `systemctl show` 显示 `FORCE_THINKING_STEPS=60`，`/health` 正常；恢复默认后
+  drop-in 被删除、服务仍健康。
+
 ## v0.1.2 — 2026-12-10
 
 - 性能页新增「最近动作」：最近 8 步的步骤 / 状态 / 动作，与 CPU/内存/GPU、思考、键鼠可视化同页。
