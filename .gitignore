@@ -1,0 +1,27 @@
+# Python / build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.install-cache/
+build/
+dist/
+
+# Local runtime data
+execution_data/
+memory/
+gui_settings.json
+*.log
+*.jsonl
+*.mp4
+*.tmp
+
+# Built EXE staging + release archives
+# The ready-to-run bundle ships in the Release zip; the repo keeps sources.
+app/
+release/*.zip
+release/*.sha256
+
+# OS noise
+.DS_Store
+Thumbs.db

@@ -1,0 +1,30 @@
+Lumine2-SM75-GUI
+Copyright 2026 Lumine2-SM75-GUI contributors
+
+This product includes software developed by LumineResearch
+(https://github.com/LumineResearch/Lumine2), licensed under the Apache
+License, Version 2.0.
+
+It also contains patches for Ampere/Ada (SM80/SM86) INT8 support originally
+submitted in Lumine2 pull request #24 by its respective author, and additional
+SM75 (Turing) portability work by the Lumine2-SM75-GUI contributors.
+
+The desktop panel's information architecture was inspired by
+zaodonganqi/Lumine2-desktop (Apache-2.0). No source code, artwork, icons or
+text from that project were copied; the GUI is an independent implementation.
+No upstream or third-party logos are included in this repository: the
+application icon is an original geometric drawing.
+
+See CREDITS.md for the full attribution list.
+
+Modifications relative to upstream:
+  * SM75 (compute capability 7.5) kernels and fallbacks: INT8 W8A8/W8A16,
+    M<17 padding, BF16 KV cache, portable SDPA with bottom-right mask,
+    64 KB shared-memory tiles, eager ViT path.
+  * Windows desktop GUI (PySide6): environment checks, WSL2 service control,
+    long-term memory browser, performance page.
+  * Client-side long-term memory (SQLite/FTS5) and deterministic episode
+    digests.
+
+Model weights are NOT distributed with this repository. Obtain them from the
+upstream Lumine2 release and comply with their license.

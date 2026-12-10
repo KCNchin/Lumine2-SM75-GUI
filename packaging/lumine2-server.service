@@ -1,0 +1,28 @@
+[Unit]
+Description=Lumine2 SM75 model server (WSL2)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__SERVER_DIR__
+Environment=MODEL_PATH=__MODEL_DIR__
+Environment=CUDA_VISIBLE_DEVICES=1
+Environment=TP_SIZE=1
+Environment=ATTENTION_BACKEND=portable
+Environment=KV_CACHE_DTYPE=bf16
+Environment=AMPERE_QUANT=auto
+Environment=MAX_LEN=32768
+Environment=SKIP_ENGINE_WARMUP=1
+Environment=PYTHONUNBUFFERED=1
+Environment=CUDA_HOME=/usr/local/cuda
+Environment=LD_LIBRARY_PATH=/usr/local/cuda/lib64:/usr/lib/wsl/lib
+Environment=PATH=__SERVER_DIR__/.venv/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=__SERVER_DIR__/.venv/bin/python -m sash.server --host 0.0.0.0 --port 8000 --idle-reset-secs 3600
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGINT
+
+[Install]
+WantedBy=multi-user.target
