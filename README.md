@@ -11,7 +11,8 @@ PySide6 图形界面 + Windows 客户端 + WSL2 模型服务，针对 **RTX 2080
 
 - **一个窗口管全部**：启动/停止 WSL 模型服务、启动/停止 Windows Client、查看日志与性能、浏览长期记忆。
 - **环境自检**：WSL2、发行版、Server 源码、venv、模型权重、CUDA GPU、systemd 服务、`/health`、Client 解释器逐项检查，并给出修复建议。
-- **EXE 直接运行**：`app/Lumine2-SM75-GUI.exe`，无需安装 Python。
+- **EXE 直接运行**：`app/Lumine2-SM75-GUI.exe`（随 **Release 的 zip** 分发；本仓库只保留源码，
+  不含构建产物与 `_internal` 运行时）。
 - **SM75 支持**：INT8 W8A8/W8A16、M<17 padding、BF16 KV、portable SDPA + bottom-right mask、64KB shared memory tile、eager ViT。
 - **长期记忆**（可选）：SQLite + FTS5 落盘，RAM 缓存；每局写确定性摘要，下一局按目标检索注入 system prompt。
 - **SYSTEM Client + DXGI**：绕过 Windows UIPI 对 High 完整性游戏的输入拦截（详见 `docs/SM75_NOTES.zh-CN.md`）。
