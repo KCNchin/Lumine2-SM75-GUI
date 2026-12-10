@@ -36,6 +36,8 @@ PyTorch（BSD-3-Clause）、FastAPI/Uvicorn（MIT/BSD-3-Clause）等。
 - 应用图标与侧栏标记是**自绘几何图形**（三层方块，代码位于
   `client/lumine2_client/gui/app.py` 的 `_brand_icon()`），不含任何他人商标。
 - `screenshots/` 中的图片是本项目在自己的机器上截取的界面，不含游戏画面。
+- `server/docs/figures/` 与 `server/tests/test_data/` 中的图片来自上游仓库（Apache-2.0），
+  分别是文档示意图与测试夹具，仅随上游代码一并分发；如上游移除，本仓库也会同步移除。
 - 如果权利人认为某处使用不当，请开 issue，我们会立即调整或移除。
 
 ## 模型权重
