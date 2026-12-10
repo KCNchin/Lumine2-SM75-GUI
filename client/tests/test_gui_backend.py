@@ -115,6 +115,14 @@ class GuiBackendTests(unittest.TestCase):
             for _other, second in rects[index + 1:]:
                 self.assertFalse(first.intersects(second), f"overlap: {first} / {second}")
 
+    def test_decode_client_line_handles_utf8_and_gbk(self):
+        from lumine2_client.gui.qt_controller import decode_client_line
+
+        line = "Step: 1, reasoning=True, Thought: 我刚才打开了菜单，不要按 M。"
+        self.assertEqual(decode_client_line(line.encode("utf-8") + b"\r\n"), line)
+        self.assertEqual(decode_client_line(line.encode("gbk") + b"\r\n"), line)
+        self.assertEqual(decode_client_line(b"\r\n"), "")
+
     def test_wgc_launch_does_not_force_dxgi(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = GuiSettings(execution_dir=directory, python_path=sys.executable,

@@ -32,7 +32,7 @@ from lumine2_client.paths import CLIENT_ROOT
 
 
 APP_NAME = "Lumine2-SM75-GUI"
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.1.2"
 # Community port. The UI deliberately carries no upstream artwork or wordmark.
 UPSTREAM_CREDIT = ("非官方社区移植 · 上游 LumineResearch/Lumine2（Apache-2.0）"
                    " · 界面思路参考 zaodonganqi/Lumine2-desktop")
@@ -273,7 +273,7 @@ class MainWindow(QMainWindow):
             ("总览", "服务、Client 与游戏窗口的实时状态"),
             ("游戏控制", "配置并启动实时游戏代理"),
             ("运行日志", "Client 输出、模型动作与思考"),
-            ("性能", "CPU、内存、GPU 与温度，任务管理器风格"),
+            ("性能", "CPU、内存、GPU、思考与最近动作"),
             ("记忆", "长期记忆库、上下文窗口与压缩状态"),
             ("环境", "WSL2、模型、GPU 与服务的自检与启停"),
             ("设置", "连接、运行环境与界面偏好"),

@@ -53,7 +53,7 @@ New-Item -ItemType Directory -Path $clientStage -Force | Out-Null
 Push-Location $client
 try {
     $clientArgs = @(
-        "--noconfirm", "--console", "--uac-admin", "--name", "Lumine2-client",
+        "--noconfirm", "--console", "--name", "Lumine2-client",
         "--distpath", $clientStage, "--workpath", $work, "--specpath", $spec,
         "--add-data", "$(Join-Path $client 'prompts');prompts",
         "--collect-submodules", "lumine2_client",

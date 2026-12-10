@@ -89,7 +89,7 @@ class GuiSmokeTests(unittest.TestCase):
                     found += 1
         self.assertGreater(found, 20, "pressed key/button should be drawn in accent color")
 
-    def test_main_window_has_seven_pages_and_performance_scroll(self):
+    def test_main_window_has_seven_pages_and_recent_actions(self):
         from lumine2_client.gui.app import MainWindow
         from lumine2_client.gui.settings import GuiSettings
 
@@ -105,6 +105,8 @@ class GuiSmokeTests(unittest.TestCase):
                 self.assertIs(window.stack.widget(4), window.memory_scroll)
                 self.assertIs(window.stack.widget(5), window.environment_scroll)
                 self.assertEqual(len(window.nav_buttons), 7)
+                self.assertIsNotNone(window.performance.recent_table)
+                self.assertEqual(window.performance.recent_table.columnCount(), 3)
                 self.assertTrue(window.performance.thought.isReadOnly())
                 self.assertIsNotNone(window.performance.action_visual)
                 self.assertIsNotNone(window.environment_page.table)

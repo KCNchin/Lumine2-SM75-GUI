@@ -550,6 +550,20 @@ class PerformancePage(QWidget):
 
         model_row = QHBoxLayout()
         model_row.setSpacing(12)
+        recent_card = SectionCard("最近动作", "最近 8 步（步骤 / 状态 / 动作）")
+        self.recent_table = QTableWidget(0, 3)
+        self.recent_table.setHorizontalHeaderLabels(["步骤", "状态", "动作"])
+        self.recent_table.verticalHeader().setVisible(False)
+        self.recent_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.recent_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.recent_table.setFixedHeight(150)
+        recent_header = self.recent_table.horizontalHeader()
+        recent_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        recent_header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        recent_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        recent_card.body.addWidget(self.recent_table)
+        layout.addWidget(recent_card)
+
         thought_card = SectionCard("模型思考", "最近一步 reasoning")
         self.thought_badge = Badge("等待", "info")
         thought_card.header.addWidget(self.thought_badge)
@@ -675,6 +689,20 @@ class PerformancePage(QWidget):
         self.uptime.set_value(format_uptime(snapshot.uptime_seconds))
         self.sampled.set_value(time.strftime("%H:%M:%S", time.localtime(snapshot.timestamp)))
         self.updated.setText(f"最后更新 {time.strftime('%H:%M:%S', time.localtime(snapshot.timestamp))}")
+    def append_recent_action(self, step: StepEvent) -> None:
+        self.recent_table.insertRow(0)
+        number = QTableWidgetItem(str(step.step))
+        number.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        status = QTableWidgetItem(step.status)
+        status.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        action = QTableWidgetItem(step.summary)
+        action.setToolTip(step.action)
+        self.recent_table.setItem(0, 0, number)
+        self.recent_table.setItem(0, 1, status)
+        self.recent_table.setItem(0, 2, action)
+        while self.recent_table.rowCount() > 8:
+            self.recent_table.removeRow(self.recent_table.rowCount() - 1)
+
     def apply_step(self, step: StepEvent) -> None:
         self.thought_badge.set_status(f"Step {step.step}", "accent")
         self.thought.setPlainText(step.thought or "（本步没有 reasoning 文本）")
@@ -684,6 +712,7 @@ class PerformancePage(QWidget):
         tone = ("success" if step.status == "executed"
                 else "warning" if step.status == "cancelled" else "danger")
         self.action_badge.set_status(step.status, tone)
+        self.append_recent_action(step)
 
     def reset_model(self) -> None:
         self.thought.clear()
@@ -1009,6 +1038,7 @@ class MemoryPage(QWidget):
             ("action_window_frames", "动作窗口（帧）"),
             ("reasoning_history_rounds", "思考历史（轮）"),
             ("async_context_compact", "异步压缩"),
+            ("force_thinking_steps", "强制思考间隔"),
         )):
             row = InfoRow(label)
             self.ctx[key] = row

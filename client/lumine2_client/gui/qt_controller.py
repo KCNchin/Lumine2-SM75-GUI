@@ -17,6 +17,30 @@ from lumine2_client.gui.settings import GuiSettings
 
 
 CREATE_NO_WINDOW = 0x08000000
+
+
+def decode_client_line(raw: bytes) -> str:
+    """Decode one line of client output.
+
+    Current clients print UTF-8 (the CLI reconfigures stdio). Older builds or
+    console hosts can still emit the Windows ANSI code page, so fall back to GBK
+    when UTF-8 produces replacement characters and GBK decodes cleanly.
+    """
+    payload = raw.rstrip(b"\r\n")
+    if not payload:
+        return ""
+    try:
+        text = payload.decode("utf-8")
+    except UnicodeDecodeError:
+        return payload.decode("gbk", errors="replace")
+    if "\ufffd" in text:
+        try:
+            alternative = payload.decode("gbk")
+        except UnicodeDecodeError:
+            return text
+        if "\ufffd" not in alternative:
+            return alternative
+    return text
 WSL_DISTRO = os.environ.get("LUMINE_WSL_DISTRO", "Ubuntu-24.04")
 
 
@@ -205,10 +229,7 @@ class ProcessController(QObject):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
+                bufsize=0,
                 creationflags=flags,
             )
         except OSError as exc:
@@ -228,8 +249,8 @@ class ProcessController(QObject):
         if process is None or process.stdout is None:
             return
         try:
-            for line in process.stdout:
-                self.output.emit(line.rstrip("\r\n"))
+            for raw in process.stdout:
+                self.output.emit(decode_client_line(raw))
         finally:
             code = process.wait()
             self._stopping = False

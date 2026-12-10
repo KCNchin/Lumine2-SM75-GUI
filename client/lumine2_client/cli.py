@@ -227,7 +227,19 @@ def record_episode_memory(store, args):
         print(f"Long-term memory: episode not recorded ({type(exc).__name__}: {exc}).", flush=True)
 
 
+def _force_utf8_stdio() -> None:
+    """Windows pipes default to the ANSI code page; force UTF-8 for the GUI."""
+    if sys.platform != "win32":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def run_evaluation(run_loop, argv=None):
+    _force_utf8_stdio()
     args = parse_args(argv)
     games = list_games()
     select_game(args, games)
