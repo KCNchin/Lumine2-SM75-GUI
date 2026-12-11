@@ -51,6 +51,7 @@ class GuiSettings:
     model_timeout: int = 300
     game: str = "genshin_impact_cn"
     process_name: str = "GenshinImpact.exe"
+    window_title: str = ""
     instruction: str = "向前走，探索周围环境"
     start_delay: float = 6.0
     frame_size: str = "1280x720"
@@ -68,6 +69,14 @@ class GuiSettings:
     wsl_server_dir: str = "~/Lumine2/server"
     wsl_model_dir: str = "~/model/Lumine2"
     server_env: dict = field(default_factory=dict)
+    reasoning: bool = True
+    focus_lock: bool = False
+    input_lock: bool = False
+    discord_enabled: bool = False
+    discord_token: str = ""
+    discord_channel: str = ""
+    discord_owner: str = ""
+    auto_place_window: bool = True
 
     @classmethod
     def load(cls, path: Path | None = None) -> "GuiSettings":
@@ -90,6 +99,7 @@ class GuiSettings:
             model_timeout=_as_int(raw.get("model_timeout"), defaults.model_timeout, 1, 3600),
             game=_as_text(raw.get("game"), defaults.game),
             process_name=_as_text(raw.get("process_name"), defaults.process_name),
+            window_title=str(raw.get("window_title") or ""),
             instruction=_as_text(raw.get("instruction"), defaults.instruction),
             start_delay=_as_float(raw.get("start_delay"), defaults.start_delay, 0.0, 120.0),
             frame_size=frame_size,
@@ -109,6 +119,14 @@ class GuiSettings:
             wsl_model_dir=_as_text(raw.get("wsl_model_dir"), defaults.wsl_model_dir),
             server_env={str(k): str(v) for k, v in raw.get("server_env", {}).items()}
             if isinstance(raw.get("server_env"), dict) else {},
+            reasoning=_as_bool(raw.get("reasoning"), defaults.reasoning),
+            focus_lock=_as_bool(raw.get("focus_lock"), defaults.focus_lock),
+            input_lock=_as_bool(raw.get("input_lock"), defaults.input_lock),
+            discord_enabled=_as_bool(raw.get("discord_enabled"), defaults.discord_enabled),
+            discord_token=str(raw.get("discord_token") or ""),
+            discord_channel=str(raw.get("discord_channel") or ""),
+            discord_owner=str(raw.get("discord_owner") or ""),
+            auto_place_window=_as_bool(raw.get("auto_place_window"), defaults.auto_place_window),
         )
 
     def save(self, path: Path | None = None) -> Path:

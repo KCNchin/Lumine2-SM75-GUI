@@ -140,6 +140,25 @@ class GuiBackendTests(unittest.TestCase):
         self.assertIn("Environment=MAX_LEN=32768", text)
         self.assertIn("Environment=FORCE_THINKING_STEPS=60", text)
 
+    def test_reasoning_toggle_rebuilds_exec_start(self):
+        from lumine2_client.gui import server_env
+
+        unit = "[Service]\nExecStart=/opt/py -m sash.server --port 8000\n"
+        base = server_env.parse_exec_start(unit)
+        off = server_env.build_override({}, reasoning=False, exec_start=base)
+        self.assertIn("ExecStart=\n", off)
+        self.assertIn("--no-reasoning", off)
+        on = server_env.build_override({}, reasoning=True, exec_start=base)
+        self.assertIn("--reasoning", on)
+        self.assertNotIn("--no-reasoning", on)
+        twice = server_env.build_override(
+            {}, reasoning=False, exec_start="/opt/py --no-reasoning -m sash.server")
+        self.assertEqual(twice.count("--no-reasoning"), 1)
+        with self.assertRaises(ValueError):
+            server_env.build_override({}, reasoning=False)
+        with self.assertRaises(ValueError):
+            server_env.parse_exec_start("ExecStart=\n")
+
     def test_server_env_commands_write_dropin_and_restart(self):
         from lumine2_client.gui import server_env
 

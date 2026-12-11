@@ -2,6 +2,21 @@
 
 ## v0.1.3 — 2026-12-10
 
+## v0.1.4 — 2026-12-11
+
+- 「环境 → 模型服务参数」新增**思考模式**开关：关闭走 `--no-reasoning`（只出动作），开启显式
+  `--reasoning`；通过 drop-in 重建 `ExecStart`，并显示 `/health.reasoning` 实际值。
+- **双屏最大化**：首次显示即判定，最大化到游戏之外的屏幕；无游戏窗口时放最大副屏；单屏不移动，
+  可在设置里关闭。
+- **任意游戏窗口**：枚举所有可见窗口（标题/进程/PID），选单之外的游戏也能跑；国服与国际服都识别。
+- **焦点锁定 + 键鼠拦截**：只在目标窗口前台时拦截，Ctrl+F12 永远放行。
+- **全局热键**：Ctrl+F12 暂停/继续（挂起 Client 进程），Ctrl+F11 停止；RegisterHotKey 失败时轮询。
+- **Discord 远程控制**：Bot + 频道 ID，REST 轮询；`!task/!pause/!resume/!stop/!status/!health/!help`，
+  思考与动作限频回传。
+- **路径检测**：从 systemd 单元读取 `WorkingDirectory` / `MODEL_PATH` 并校验源码、venv、模型目录。
+- 修复：`build_exe.ps1` 可重复构建；启动放置改为 `showEvent` 立即执行。
+- 测试：217 项通过；双屏实测启动 600 ms 后 `x=1920`、最大化。
+
 - 「环境」页新增「模型服务参数」：可编辑 GPU 编号、上下文上限、强制思考间隔、思考历史轮数、
   异步压缩、动作窗口、KV 类型、注意力后端、量化模式、TP_SIZE；保存后写入
   `/etc/systemd/system/lumine2-server.service.d/override.conf` 并重启服务。

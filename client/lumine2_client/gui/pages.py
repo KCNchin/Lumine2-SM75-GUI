@@ -219,7 +219,11 @@ class GamePage(QWidget):
         super().__init__(parent)
         self.setObjectName("Page")
         self.games = games
+        self._windows = []
+        self._selected_window = None
+        self._selected_window = None
         self._syncing = False
+        self._window_title = ""
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(14)
@@ -230,11 +234,26 @@ class GamePage(QWidget):
         form.setVerticalSpacing(8)
         form.setColumnStretch(1, 1)
         self.game_combo = _combo(games)
+        self.window_combo = QComboBox()
+        self.window_combo.addItem("（自动匹配进程名）", None)
+        refresh_windows = QPushButton("刷新")
+        refresh_windows.setObjectName("Ghost")
+        refresh_windows.setToolTip("枚举当前所有可见窗口，可选中选单之外的任意游戏")
+        refresh_windows.clicked.connect(self.refresh_windows)
+        window_row = QHBoxLayout()
+        window_row.setContentsMargins(0, 0, 0, 0)
+        window_row.setSpacing(8)
+        window_row.addWidget(self.window_combo, 1)
+        window_row.addWidget(refresh_windows)
+        window_widget = QWidget()
+        window_widget.setLayout(window_row)
         self.process_edit = QLineEdit()
-        self.process_edit.setPlaceholderText("例如 GenshinImpact.exe")
+        self.process_edit.setPlaceholderText("例如 GenshinImpact.exe / YuanShen.exe")
+        self.focus_check = QCheckBox("锁定焦点到游戏")
+        self.input_check = QCheckBox("拦截键鼠（Ctrl+F12 解除）")
         self.instruction = QTextEdit()
         self.instruction.setPlaceholderText("任务指令，例如：向前走，探索周围环境")
-        self.instruction.setMinimumHeight(92)
+        self.instruction.setMinimumHeight(72)
         self.delay = QDoubleSpinBox()
         self.delay.setRange(0, 120)
         self.delay.setDecimals(1)
@@ -261,16 +280,35 @@ class GamePage(QWidget):
         exec_widget = QWidget()
         exec_widget.setLayout(exec_row)
 
-        rows = [
-            ("游戏", self.game_combo), ("进程名", self.process_edit),
-            ("任务指令", self.instruction), ("启动延迟", self.delay),
-            ("模型帧尺寸", self.frame_combo), ("显示器", self.monitor),
-            ("最大步数", self.max_steps), ("捕获后端", self.capture),
-            ("日志目录", exec_widget),
-        ]
-        for index, (label, widget) in enumerate(rows):
-            form.addWidget(field_label(label), index, 0, Qt.AlignmentFlag.AlignTop)
-            form.addWidget(widget, index, 1)
+        form.setColumnStretch(1, 1)
+        form.setColumnStretch(3, 1)
+        form.addWidget(field_label("游戏"), 0, 0)
+        form.addWidget(self.game_combo, 0, 1)
+        form.addWidget(field_label("进程名"), 0, 2)
+        form.addWidget(self.process_edit, 0, 3)
+        form.addWidget(field_label("窗口"), 1, 0)
+        form.addWidget(window_widget, 1, 1, 1, 3)
+        form.addWidget(field_label("启动延迟"), 2, 0)
+        form.addWidget(self.delay, 2, 1)
+        form.addWidget(field_label("显示器"), 2, 2)
+        form.addWidget(self.monitor, 2, 3)
+        form.addWidget(field_label("模型帧尺寸"), 3, 0)
+        form.addWidget(self.frame_combo, 3, 1)
+        form.addWidget(field_label("最大步数"), 3, 2)
+        form.addWidget(self.max_steps, 3, 3)
+        form.addWidget(field_label("捕获后端"), 4, 0)
+        form.addWidget(self.capture, 4, 1)
+        form.addWidget(field_label("日志目录"), 4, 2)
+        form.addWidget(exec_widget, 4, 3)
+        form.addWidget(field_label("任务指令"), 5, 0, Qt.AlignmentFlag.AlignTop)
+        form.addWidget(self.instruction, 5, 1, 1, 3)
+        lock_row = QHBoxLayout()
+        lock_row.setContentsMargins(0, 0, 0, 0)
+        lock_row.setSpacing(14)
+        lock_row.addWidget(self.focus_check)
+        lock_row.addWidget(self.input_check)
+        lock_row.addStretch(1)
+        form.addLayout(lock_row, 6, 0, 1, 4)
         form_card.add_layout(form)
 
         actions = QHBoxLayout()
@@ -313,10 +351,7 @@ class GamePage(QWidget):
         command_card.add_widget(copy_btn)
         side.addWidget(command_card, 1)
 
-        info_card = SectionCard("运行环境")
-        self.info_python = info_card.add_widget(InfoRow("Python", "—"))
-        self.info_dir = info_card.add_widget(InfoRow("工作目录", "—"))
-        self.info_server = info_card.add_widget(InfoRow("Server", "—"))
+        info_card = SectionCard("当前状态", "其余信息在「环境」「设置」页")
         self.info_admin = info_card.add_widget(InfoRow("GUI 权限", "—"))
         self.info_game = info_card.add_widget(InfoRow("游戏窗口", "—"))
         side.addWidget(info_card)
@@ -326,6 +361,7 @@ class GamePage(QWidget):
         self.stop_btn.clicked.connect(self.stop_requested)
         self.open_btn.clicked.connect(self.open_folder_requested)
         self.game_combo.currentIndexChanged.connect(self._game_changed)
+        self.window_combo.currentIndexChanged.connect(self._window_changed)
         for widget in (self.process_edit, self.execution_dir):
             widget.textChanged.connect(self._update_preview)
         self.instruction.textChanged.connect(self._update_preview)
@@ -353,10 +389,49 @@ class GamePage(QWidget):
             self.instruction.setPlainText(info.instruction)
         self._update_preview()
 
+    def refresh_windows(self) -> None:
+        """Enumerate every visible window so any game can be picked."""
+        from lumine2_client.gui import game_window
+
+        try:
+            windows = game_window.list_windows()
+        except Exception as exc:  # noqa: BLE001 - enumeration is best effort
+            self._windows = []
+            self.window_combo.clear()
+            self.window_combo.addItem(f"（无法枚举窗口：{exc}）", None)
+            return
+        self._windows = windows
+        self._syncing = True
+        try:
+            self.window_combo.clear()
+            self.window_combo.addItem("（自动匹配进程名）", None)
+            for index, target in enumerate(windows):
+                self.window_combo.addItem(target.label(), index)
+            chosen = game_window.choose(windows, self.process_edit.text(), self._window_title)
+            if chosen is not None:
+                self.window_combo.setCurrentIndex(windows.index(chosen) + 1)
+                self._selected_window = chosen
+        finally:
+            self._syncing = False
+
+    def _window_changed(self) -> None:
+        if self._syncing:
+            return
+        index = self.window_combo.currentData()
+        if not isinstance(index, int) or not 0 <= index < len(self._windows):
+            self._selected_window = None
+            return
+        target = self._windows[index]
+        self._selected_window = target
+        self._window_title = target.title
+        self.process_edit.setText(target.process)
+        self._update_preview()
+
     def _current_settings(self, settings: GuiSettings) -> GuiSettings:
         return settings.copy(
             game=self.game_combo.currentData() or settings.game,
             process_name=self.process_edit.text().strip(),
+            window_title=self._window_title,
             instruction=self.instruction.toPlainText().strip(),
             start_delay=float(self.delay.value()),
             frame_size=self.frame_combo.currentText(),
@@ -364,6 +439,8 @@ class GamePage(QWidget):
             max_steps=int(self.max_steps.value()),
             capture_backend=self.capture.currentData() or "wgc",
             execution_dir=self.execution_dir.text().strip() or "execution_data",
+            focus_lock=self.focus_check.isChecked(),
+            input_lock=self.input_check.isChecked(),
         )
 
     def _update_preview(self) -> None:
@@ -394,12 +471,12 @@ class GamePage(QWidget):
             capture_index = self.capture.findData(settings.capture_backend)
             self.capture.setCurrentIndex(capture_index if capture_index >= 0 else 0)
             self.execution_dir.setText(settings.execution_dir)
+            self.focus_check.setChecked(bool(settings.focus_lock))
+            self.input_check.setChecked(bool(settings.input_lock))
+            self._window_title = settings.window_title
         finally:
             self._syncing = False
         self._update_preview()
-        self.info_server.set_value(settings.server_url)
-        self.info_python.set_value(str(settings.resolved_python()))
-        self.info_dir.set_value(str(CLIENT_ROOT))
 
     def apply_to(self, settings: GuiSettings) -> GuiSettings:
         return self._current_settings(settings)
@@ -413,9 +490,16 @@ class GamePage(QWidget):
             self.status_label.setText("Client 运行中 · 模型输出会显示在日志页")
         else:
             self.status_label.setText("Client 未运行")
+
     def set_window(self, window: WindowInfo | None) -> None:
         self.info_game.set_value(
             f"{window.process} · {window.title[:40]}" if window else "未检测")
+
+    def set_paused(self, paused: bool) -> None:
+        if paused:
+            self.status_label.setText("已暂停 · Ctrl+F12 继续 · 输入锁已解除")
+        elif not self.start_btn.isEnabled():
+            self.status_label.setText("Client 运行中 · 模型输出会显示在日志页")
 
     def set_admin(self, admin: bool) -> None:
         self.info_admin.set_value("管理员" if admin else "普通权限")
@@ -917,11 +1001,33 @@ class SettingsPage(QWidget):
         appearance = SectionCard("界面与文件")
         self.auto_scroll = QCheckBox("日志自动滚动")
         appearance.add_widget(self.auto_scroll)
+        self.auto_place = QCheckBox("双屏时最大化到游戏之外的屏幕")
+        self.auto_place.setToolTip("检测到两块以上显示器时，把 GUI 放到游戏未占用的屏幕并最大化")
+        appearance.add_widget(self.auto_place)
         config_btn = QPushButton("打开 GUI 配置位置")
         config_btn.setObjectName("Ghost")
         config_btn.clicked.connect(self.open_config_requested)
         appearance.add_widget(config_btn)
         right.addWidget(appearance)
+        discord = SectionCard("Discord 远程控制", "Bot + 频道 ID：手机发指令、看思考与状态")
+        form3 = QFormLayout()
+        form3.setSpacing(9)
+        self.discord_token = QLineEdit()
+        self.discord_token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.discord_token.setPlaceholderText("Bot token（仅保存在本机 gui_settings.json）")
+        self.discord_channel = QLineEdit()
+        self.discord_channel.setPlaceholderText("频道 ID（右键频道 → 复制 ID）")
+        self.discord_owner = QLineEdit()
+        self.discord_owner.setPlaceholderText("可选：只接受此用户 ID 的指令")
+        self.discord_enabled = QCheckBox("保存后自动连接")
+        form3.addRow(field_label("Token"), self.discord_token)
+        form3.addRow(field_label("频道"), self.discord_channel)
+        form3.addRow(field_label("所有者"), self.discord_owner)
+        form3.addRow("", self.discord_enabled)
+        discord.add_layout(form3)
+        self.discord_state = muted("未连接 · 需要 Bot token 与频道 ID")
+        discord.add_widget(self.discord_state)
+        right.addWidget(discord)
         save_card = SectionCard("保存", "写入 client/gui_settings.json")
         self.save_btn = QPushButton("保存设置")
         self.save_btn.setObjectName("Primary")
@@ -959,6 +1065,11 @@ class SettingsPage(QWidget):
         index = self.capture.findData(settings.capture_backend)
         self.capture.setCurrentIndex(index if index >= 0 else 0)
         self.auto_scroll.setChecked(settings.auto_scroll)
+        self.auto_place.setChecked(settings.auto_place_window)
+        self.discord_token.setText(settings.discord_token)
+        self.discord_channel.setText(settings.discord_channel)
+        self.discord_owner.setText(settings.discord_owner)
+        self.discord_enabled.setChecked(settings.discord_enabled)
 
     def apply_to(self, settings: GuiSettings) -> GuiSettings:
         return settings.copy(
@@ -970,7 +1081,17 @@ class SettingsPage(QWidget):
             execution_dir=self.execution_dir.text().strip() or "execution_data",
             capture_backend=self.capture.currentData() or "wgc",
             auto_scroll=self.auto_scroll.isChecked(),
+            auto_place_window=self.auto_place.isChecked(),
+            discord_enabled=self.discord_enabled.isChecked(),
+            discord_token=self.discord_token.text().strip(),
+            discord_channel=self.discord_channel.text().strip(),
+            discord_owner=self.discord_owner.text().strip(),
         )
+
+    def set_discord_state(self, text: str, ok: bool = True) -> None:
+        colour = "#6ee7a8" if ok else "#f6c177"
+        self.discord_state.setStyleSheet(f"color:{colour};")
+        self.discord_state.setText(text)
 
     def set_test_result(self, ok: bool, message: str) -> None:
         colour = "#6ee7a8" if ok else "#ff8b97"
@@ -1212,14 +1333,18 @@ class EnvironmentPage(QWidget):
     start_requested = Signal()
     stop_requested = Signal()
     settings_changed = Signal()
-    server_env_apply = Signal(dict)
+    server_env_apply = Signal(dict, bool)
     server_env_reset = Signal()
+    paths_ready = Signal(object)
+    path_checks_ready = Signal(object)
 
     def __init__(self, settings: GuiSettings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._settings = settings
         self._busy = False
         self.results_ready.connect(self._render_results)
+        self.paths_ready.connect(self._apply_detected_paths)
+        self.path_checks_ready.connect(self._apply_path_problems)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(12)
@@ -1297,6 +1422,18 @@ class EnvironmentPage(QWidget):
         row.addWidget(reset_btn)
         row.addStretch(1)
         card.body.addLayout(row)
+        reason_row = QHBoxLayout()
+        reason_row.setSpacing(10)
+        self.reasoning_check = QCheckBox("思考模式（reasoning）")
+        self.reasoning_check.setChecked(bool(self._settings.reasoning))
+        self.reasoning_check.setToolTip(
+            "关闭后用 --no-reasoning 启动：每步只输出动作，不产生思考\n"
+            "开启后模型会先思考再动作，可用「强制思考间隔」控制频率")
+        self.reasoning_state = muted("服务端实际：—")
+        reason_row.addWidget(self.reasoning_check)
+        reason_row.addWidget(self.reasoning_state)
+        reason_row.addStretch(1)
+        card.body.addLayout(reason_row)
         self.env_hint = muted("修改会重启 lumine2-server；正在运行的游戏会短暂失去模型。")
         card.body.addWidget(self.env_hint)
         return card
@@ -1316,7 +1453,7 @@ class EnvironmentPage(QWidget):
             QMessageBox.warning(self, "参数无效", str(exc))
             return
         self.env_hint.setText("已提交，服务重启中…")
-        self.server_env_apply.emit(values)
+        self.server_env_apply.emit(values, self.reasoning_check.isChecked())
 
     def _reset_server_env(self) -> None:
         answer = QMessageBox.question(
@@ -1329,6 +1466,14 @@ class EnvironmentPage(QWidget):
         self.env_hint.setText("正在恢复默认…")
         self.server_env_reset.emit()
 
+
+    def apply_health(self, data: dict) -> None:
+        """Show the reasoning mode the server actually reports."""
+        value = (data or {}).get("reasoning")
+        if isinstance(value, bool):
+            self.reasoning_state.setText("服务端实际：开启" if value else "服务端实际：关闭（只出动作）")
+        else:
+            self.reasoning_state.setText("服务端实际：—")
     def _build_paths(self) -> SectionCard:
         card = SectionCard("WSL 路径", "与 packaging/install_server.sh 中的位置保持一致")
         form = QFormLayout()
@@ -1340,10 +1485,49 @@ class EnvironmentPage(QWidget):
         form.addRow("Server 目录", self.server_edit)
         form.addRow("模型目录", self.model_edit)
         card.body.addLayout(form)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.detect_btn = QPushButton("从 systemd 检测")
+        self.detect_btn.setToolTip("读取 lumine2-server 单元的 WorkingDirectory 与 MODEL_PATH")
+        self.detect_btn.clicked.connect(self.detect_paths)
+        self.verify_btn = QPushButton("校验")
+        self.verify_btn.setObjectName("Ghost")
+        self.verify_btn.clicked.connect(self.verify_paths)
         save = QPushButton("保存路径")
+        row.addWidget(self.detect_btn)
+        row.addWidget(self.verify_btn)
+        row.addWidget(save)
+        row.addStretch(1)
         save.clicked.connect(self._save_paths)
-        card.body.addWidget(save)
+        card.body.addLayout(row)
+        self.path_state = muted("点「从 systemd 检测」读取服务真实路径")
+        card.body.addWidget(self.path_state)
         return card
+
+    def detect_paths(self) -> None:
+        self.path_state.setText("正在读取 systemd 单元…")
+        distro = self.distro_edit.text().strip() or self._settings.wsl_distro
+        threading.Thread(target=lambda: self.paths_ready.emit(
+            environment.detect_paths(distro)), daemon=True, name="detect-paths").start()
+
+    def verify_paths(self) -> None:
+        distro = self.distro_edit.text().strip() or self._settings.wsl_distro
+        server = self.server_edit.text().strip()
+        model = self.model_edit.text().strip()
+        threading.Thread(target=lambda: self.path_checks_ready.emit(
+            environment.verify_paths(distro, server, model)),
+            daemon=True, name="verify-paths").start()
+        self.path_state.setText("正在校验目录…")
+
+    def _apply_detected_paths(self, detected) -> None:
+        if detected.server_dir:
+            self.server_edit.setText(detected.server_dir)
+        if detected.model_dir:
+            self.model_edit.setText(detected.model_dir)
+        self.path_state.setText(detected.summary())
+
+    def _apply_path_problems(self, problems) -> None:
+        self.path_state.setText("校验通过" if not problems else "；".join(problems))
 
     # -- behaviour --------------------------------------------------------
 
@@ -1354,6 +1538,8 @@ class EnvironmentPage(QWidget):
         self.model_edit.setText(settings.wsl_model_dir)
         for key, field in getattr(self, "env_edits", {}).items():
             field.setText(settings.server_env.get(key, server_env.DEFAULTS[key]))
+        if hasattr(self, "reasoning_check"):
+            self.reasoning_check.setChecked(bool(settings.reasoning))
 
     def _spec(self) -> WslSpec:
         return WslSpec(self.distro_edit.text().strip() or self._settings.wsl_distro,

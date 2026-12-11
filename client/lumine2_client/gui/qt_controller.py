@@ -117,13 +117,49 @@ class ServerController(QObject):
     def stop_service(self) -> None:
         self._run("stopping", self._unit_command("stop"), "模型服务已停止")
 
-    def apply_environment(self, env: dict) -> None:
-        command = server_env.apply_command(self._settings.wsl_distro, env)
-        self._run("applying", command, "模型参数已应用，服务重启中")
+    def apply_environment(self, env: dict, reasoning: bool | None = None) -> None:
+        """Write the drop-in; a reasoning toggle rebuilds the unit ExecStart."""
+        if self._busy:
+            return
+        self._busy = True
+        self.state_changed.emit("applying")
+
+        def worker() -> None:
+            distro = self._settings.wsl_distro
+            try:
+                exec_start = None
+                if reasoning is not None:
+                    code, output = environment.run(
+                        server_env.exec_start_command(distro), timeout=45)
+                    if code != 0:
+                        self.finished.emit(False, output[-400:] or f"exit {code}")
+                        return
+                    exec_start = server_env.parse_exec_start(output)
+                command = server_env.apply_command(
+                    distro, env, reasoning=reasoning, exec_start=exec_start)
+            except ValueError as exc:
+                self.finished.emit(False, str(exc))
+                return
+            code, output = environment.run(command, timeout=240)
+            if output:
+                self.output.emit(output)
+            self.finished.emit(code == 0,
+                               "模型参数已应用，服务重启中" if code == 0
+                               else (output[-400:] or f"exit {code}"))
+
+        threading.Thread(target=self._guarded(worker), name="server-env", daemon=True).start()
+
+    def _guarded(self, worker):
+        def run() -> None:
+            try:
+                worker()
+            finally:
+                self._busy = False
+        return run
 
     def reset_environment(self) -> None:
-        command = server_env.reset_command(self._settings.wsl_distro)
-        self._run("applying", command, "已恢复默认参数，服务重启中")
+        self._run("applying", server_env.reset_command(self._settings.wsl_distro),
+                  "已恢复默认参数，服务重启中")
 
     def _run(self, state: str, command: list[str], success: str) -> None:
         if self._busy:

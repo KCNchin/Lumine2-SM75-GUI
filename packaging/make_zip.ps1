@@ -27,6 +27,13 @@ try {
         Get-ChildItem -LiteralPath $copy -Recurse -Force -Filter $item -ErrorAction SilentlyContinue |
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
+    # Never ship the release repository's history or local git metadata.
+    foreach ($repoMeta in @(".git", ".github")) {
+        $meta = Join-Path $copy $repoMeta
+        if (Test-Path -LiteralPath $meta) {
+            Remove-Item -LiteralPath $meta -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
     Get-ChildItem -LiteralPath (Join-Path $copy "release") -File -ErrorAction SilentlyContinue |
         Remove-Item -Force -ErrorAction SilentlyContinue
     Compress-Archive -Path $copy -DestinationPath $zip -CompressionLevel Optimal

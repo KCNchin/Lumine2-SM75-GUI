@@ -68,6 +68,9 @@ try {
 }
 
 $clientTarget = Join-Path $dist "client"
+if (Test-Path -LiteralPath $clientTarget) {
+    Remove-Item -LiteralPath $clientTarget -Recurse -Force
+}
 New-Item -ItemType Directory -Path $clientTarget -Force | Out-Null
 $clientNested = Join-Path $clientStage "Lumine2-client"
 if (Test-Path -LiteralPath $clientNested) {
@@ -83,9 +86,16 @@ $clientSize = [math]::Round((Get-Item -LiteralPath $clientExe).Length / 1MB, 1)
 Write-Host "built: $clientExe ($clientSize MB)"
 
 # PyInstaller writes a one-folder bundle into a subdirectory; flatten it so the
-# release keeps a single predictable app/ folder.
+# release keeps a single predictable app/ folder.  A rebuild leaves the previous
+# payload in place, so replace those entries instead of failing on Move-Item.
 $nested = Join-Path $dist "Lumine2-SM75-GUI"
 if (Test-Path -LiteralPath $nested) {
+    foreach ($entry in @("_internal", "Lumine2-SM75-GUI.exe")) {
+        $target = Join-Path $dist $entry
+        if (Test-Path -LiteralPath $target) {
+            Remove-Item -LiteralPath $target -Recurse -Force
+        }
+    }
     Get-ChildItem -LiteralPath $nested -Force | ForEach-Object {
         Move-Item -LiteralPath $_.FullName -Destination $dist -Force
     }

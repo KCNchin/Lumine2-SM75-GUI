@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lumine2-client"
-version = "0.1.0"
+version = "0.1.4"
 description = "Real-time evaluation of game-playing models on Windows and Linux PC games."
 readme = "README.md"
 license = "Apache-2.0"

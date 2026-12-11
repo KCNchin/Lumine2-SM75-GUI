@@ -7,23 +7,30 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QColor, QDesktopServices, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow,
     QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from lumine2_client.discord_bridge import DiscordBridge, DiscordConfig
+from lumine2_client.env.input_lock import InputLock
+from lumine2_client.gui import game_window
 from lumine2_client.gui.controller import (
-    build_launch, fetch_health, find_game_window, integrity_label, is_admin, load_games,
-    parse_log_line,
+    WindowInfo, build_launch, fetch_health, find_game_window, integrity_label, is_admin,
+    load_games, parse_log_line,
 )
+from lumine2_client.gui.hotkeys import GlobalHotkeys, resume_process, suspend_process
 from lumine2_client.gui.pages import (
     DashboardPage, EnvironmentPage, GamePage, LogsPage, MemoryPage, PerformancePage,
     SettingsPage,
 )
 from lumine2_client.gui.qt_controller import (
     HealthMonitor, ProcessController, ServerController, SystemMonitor, WslKeepalive,
+)
+from lumine2_client.gui.screen_placement import (
+    ScreenInfo, choose_free_screen, choose_target,
 )
 from lumine2_client.gui.settings import GuiSettings
 from lumine2_client.gui.theme import apply_theme
@@ -32,7 +39,7 @@ from lumine2_client.paths import CLIENT_ROOT
 
 
 APP_NAME = "Lumine2-SM75-GUI"
-APP_VERSION = "0.1.3"
+APP_VERSION = "0.1.4"
 # Community port. The UI deliberately carries no upstream artwork or wordmark.
 UPSTREAM_CREDIT = ("非官方社区移植 · 上游 LumineResearch/Lumine2（Apache-2.0）"
                    " · 界面思路参考 zaodonganqi/Lumine2-desktop")
@@ -58,6 +65,11 @@ def _brand_icon() -> QIcon:
 
 
 class MainWindow(QMainWindow):
+    discord_task = Signal(str)
+    discord_pause = Signal()
+    discord_resume = Signal()
+    discord_stop = Signal()
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.settings = GuiSettings.load()
@@ -73,6 +85,22 @@ class MainWindow(QMainWindow):
         self.server_controller = ServerController(self.settings, self)
         self.setWindowTitle(f"{APP_NAME} · 非官方社区移植")
         self.setWindowIcon(_brand_icon())
+        self._target: WindowInfo | None = None
+        self._paused = False
+        self.input_lock = InputLock(
+            lambda: self._target.pid if self._target is not None else 0)
+        self.hotkeys = GlobalHotkeys(self)
+        self.focus_timer = QTimer(self)
+        self.focus_timer.setInterval(800)
+        self.focus_timer.timeout.connect(self._keep_game_focus)
+        self.discord = None
+        self._pending_task = ""
+        self._discord_last_post = 0.0
+        self._auto_placed = False
+        self.discord_task.connect(self._discord_apply_task)
+        self.discord_pause.connect(self.toggle_pause)
+        self.discord_resume.connect(self.toggle_pause)
+        self.discord_stop.connect(self.stop_client)
         self.resize(self.settings.window_width, self.settings.window_height)
         self.setMinimumSize(1100, 700)
         self._build_ui()
@@ -100,6 +128,12 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(credit)
         self._build_menu()
         self.set_page(0)
+        self.hotkeys.pause_toggled.connect(self.toggle_pause)
+        self.hotkeys.stop_requested.connect(self.stop_client)
+        self.hotkeys.state_changed.connect(
+            lambda text: self.statusBar().showMessage(text, 8000))
+        self.hotkeys.register()
+        # Placement runs from showEvent: the window must be visible first.
 
     # -- construction -----------------------------------------------------
 
@@ -289,7 +323,76 @@ class MainWindow(QMainWindow):
         self.dashboard.sync_from_settings(self.settings)
         self.game_page.sync_from_settings(self.settings)
         self.settings_page.sync_from_settings(self.settings)
+        self._configure_discord()
         self.statusBar().showMessage("设置已保存到 client/gui_settings.json", 5000)
+
+    # -- discord ----------------------------------------------------------
+
+    def _status_text(self) -> str:
+        health = self._health or {}
+        client = ("运行中 pid %s" % self.client_pid) if self.process.is_running else "未运行"
+        if self._paused:
+            client += "（已暂停）"
+        window = self._target.title[:40] if self._target is not None else "未检测"
+        return "\n".join([
+            f"Client：{client}",
+            f"模型服务：{'在线' if self._server_online else '离线'}",
+            f"arch={health.get('arch_name', '?')} tp={health.get('tp_size', '?')} "
+            f"reasoning={health.get('reasoning', '?')} "
+            f"force_thinking={health.get('force_thinking_steps', '?')}",
+            f"游戏窗口：{window}",
+        ])
+
+    def _health_text(self) -> str:
+        if not self._health:
+            return "服务离线或尚未轮询到 /health"
+        import json
+
+        return "```json\n" + json.dumps(self._health, ensure_ascii=False)[:1500] + "\n```"
+
+    def _configure_discord(self) -> None:
+        if self.discord is not None:
+            self.discord.stop()
+            self.discord = None
+        if not self.settings.discord_enabled:
+            self.settings_page.set_discord_state("未连接", False)
+            return
+        config = DiscordConfig(self.settings.discord_token, self.settings.discord_channel,
+                               self.settings.discord_owner)
+        handlers = {
+            "task": lambda arg: (self.discord_task.emit(arg),
+                                 f"收到任务：{arg[:120]}")[1],
+            "pause": lambda: (self.discord_pause.emit(), "已发送暂停")[1],
+            "resume": lambda: (self.discord_resume.emit(), "已发送继续")[1],
+            "stop": lambda: (self.discord_stop.emit(), "已发送停止")[1],
+            "status": self._status_text,
+            "health": self._health_text,
+        }
+        bridge = DiscordBridge(
+            config, handlers,
+            log=lambda message: self.logs.append_note(f"Discord · {message}", "warn"))
+        self.discord = bridge
+        if bridge.start():
+            self.settings_page.set_discord_state("已连接（REST 轮询）", True)
+        else:
+            self.settings_page.set_discord_state(f"未连接：{bridge.last_error}", False)
+
+    def _discord_apply_task(self, text: str) -> None:
+        text = (text or "").strip()
+        if not text:
+            return
+        self.settings = self.settings.copy(instruction=text)
+        self.game_page.instruction.setPlainText(text)
+        try:
+            self._persist_settings()
+        except OSError:
+            pass
+        self.logs.append_note(f"Discord 任务：{text[:120]}", "info")
+        if self.process.is_running:
+            self._pending_task = text
+            self.stop_client()
+            return
+        self.start_from_game()
 
     def _persist_settings(self) -> None:
         self.settings = self.game_page.apply_to(self.settings)
@@ -376,14 +479,14 @@ class MainWindow(QMainWindow):
 
     # -- model service (WSL2) ---------------------------------------------
 
-    def apply_server_env(self, env: dict) -> None:
-        self.settings = self.settings.copy(server_env=dict(env))
+    def apply_server_env(self, env: dict, reasoning: bool = True) -> None:
+        self.settings = self.settings.copy(server_env=dict(env), reasoning=bool(reasoning))
         try:
             self._persist_settings()
         except OSError:
             pass
         self.environment_page.set_busy("应用参数…")
-        self.server_controller.apply_environment(env)
+        self.server_controller.apply_environment(env, bool(reasoning))
 
     def reset_server_env(self) -> None:
         self.settings = self.settings.copy(server_env={})
@@ -471,6 +574,7 @@ class MainWindow(QMainWindow):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
+        self._focus_game_window()
         self.logs.clear()
         self.performance.reset_model()
         self.logs.set_execution_path(launch.execution_path)
@@ -496,6 +600,13 @@ class MainWindow(QMainWindow):
         self.header_client.set_status("Client 运行中", "success")
         self.logs.append_note(f"Client 已启动 · PID {pid}", "success")
         self.statusBar().showMessage(f"Client 运行中 · PID {pid}", 5000)
+        if self.settings.input_lock:
+            self.input_lock.start()
+            self.input_lock.set_enabled(True)
+        if self.settings.focus_lock:
+            self.focus_timer.start()
+        if self.discord is not None:
+            self.discord.publish(f"Client 已启动 · PID {pid}")
 
     def _on_state_changed(self, state: str) -> None:
         self.client_state = state
@@ -511,6 +622,11 @@ class MainWindow(QMainWindow):
             self.header_client.set_status("Client 空闲", "info")
 
     def _on_finished(self, code: int) -> None:
+        self._paused = False
+        self.input_lock.set_enabled(False)
+        self.input_lock.stop()
+        self.focus_timer.stop()
+        self.game_page.set_paused(False)
         self.client_pid = 0
         self.client_state = "stopped"
         self.dashboard.update_client(False, 0, "stopped")
@@ -520,7 +636,12 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Client 已退出 · code={code}", 6000)
         if hasattr(self, "health_monitor"):
             self.health_monitor.refresh()
-
+            self.health_monitor.refresh()
+        if self.discord is not None:
+            self.discord.publish(f"Client 已退出 · code={code}")
+        pending, self._pending_task = self._pending_task, ""
+        if pending:
+            QTimer.singleShot(1200, self.start_from_game)
     def _on_output(self, line: str) -> None:
         if not line.strip():
             return
@@ -529,7 +650,23 @@ class MainWindow(QMainWindow):
         if event.step is not None:
             self.dashboard.append_step(event.step)
             self.performance.apply_step(event.step)
+            self._publish_step(event.step)
         self.statusBar().showMessage(line[:180], 5000)
+
+    def _publish_step(self, step) -> None:
+        """Send thoughts/actions to Discord, at most one message per 5 s."""
+        if self.discord is None:
+            return
+        now = time.monotonic()
+        if now - self._discord_last_post < 5.0:
+            return
+        self._discord_last_post = now
+        parts = [f"步骤 {step.step} · {step.status}"]
+        if step.thought:
+            parts.append(f"思考：{step.thought[:400]}")
+        if step.action:
+            parts.append(f"动作：{step.action[:300]}")
+        self.discord.publish("\n".join(parts))
 
     def _on_process_error(self, message: str) -> None:
         self.logs.append_note(f"ERROR · {message}", "error")
@@ -537,11 +674,62 @@ class MainWindow(QMainWindow):
 
     # -- health and game --------------------------------------------------
 
+    # -- game focus, input lock, pause ------------------------------------
+
+    def _focus_game_window(self) -> None:
+        """Focus the selected window (or the configured process/title)."""
+        try:
+            target = game_window.resolve(self.settings.process_name,
+                                         self.settings.window_title)
+        except Exception:  # noqa: BLE001 - not on Windows / no window
+            target = None
+        if target is None:
+            self._target = None
+            return
+        self._target = WindowInfo(target.hwnd, target.pid, target.process, target.title)
+        error = game_window.focus(target)
+        if error:
+            self.logs.append_note(f"无法聚焦游戏窗口：{error}", "warn")
+        else:
+            self.logs.append_note(f"已聚焦 {target.title[:40]}", "info")
+
+    def _keep_game_focus(self) -> None:
+        if self._target is None or not self.process.is_running or self._paused:
+            return
+        try:
+            game_window.keep_focus(game_window.WindowTarget(
+                self._target.hwnd, self._target.pid,
+                self._target.process, self._target.title))
+        except Exception:  # noqa: BLE001 - window may close mid-run
+            pass
+
+    def toggle_pause(self) -> None:
+        """Ctrl+F12: suspend/resume the client and release the input lock."""
+        if not self.process.is_running or not self.client_pid:
+            self.statusBar().showMessage("Client 未运行，无法暂停", 3000)
+            return
+        if self._paused:
+            ok = resume_process(self.client_pid)
+            self._paused = not ok
+            self.logs.append_note("继续运行（Ctrl+F12）" if ok else "继续失败", "info")
+        else:
+            ok = suspend_process(self.client_pid)
+            self._paused = ok
+            if ok:
+                self.input_lock.set_enabled(False)
+                self.logs.append_note("已暂停（Ctrl+F12 继续）", "warn")
+            else:
+                self.logs.append_note("暂停失败（权限不足？）", "error")
+        self.game_page.set_paused(self._paused)
+        self.header_client.set_status("已暂停" if self._paused else "Client 运行中",
+                                      "warning" if self._paused else "success")
+
     def _on_health(self, data: dict, latency: float) -> None:
         self._health = data
         self._server_online = True
         self.dashboard.update_health(data, latency)
         self.memory_page.update_health(data)
+        self.environment_page.apply_health(data)
         self.header_server.set_status("服务在线", "success")
         self.sidebar_server.set_status("在线", "success")
         self.settings_page.set_test_result(True, f"在线 · {latency:.0f} ms")
@@ -558,8 +746,68 @@ class MainWindow(QMainWindow):
         if was_online:
             self.logs.append_note(f"Model server 离线 · {message[:180]}", "error")
 
+
+    # -- multi-monitor placement -----------------------------------------
+
+    def auto_place_on_free_screen(self, *, force: bool = False, screens=None,
+                                  game_rect=None) -> int | None:
+        """Maximize on the screen the game is not using; without a game, on the
+        largest secondary screen.  Single monitor or disabled setting: no move."""
+        if not force and not self.settings.auto_place_window:
+            return None
+        if self._auto_placed and not force:
+            return None
+        if screens is None:
+            screens = [ScreenInfo(screen.geometry().x(), screen.geometry().y(),
+                                  screen.geometry().width(), screen.geometry().height(),
+                                  screen is QApplication.primaryScreen())
+                       for screen in QApplication.screens()]
+        if len(screens) < 2:
+            return None
+        if game_rect is None:
+            try:
+                target = game_window.resolve(self.settings.process_name,
+                                             self.settings.window_title)
+                if target is not None:
+                    game_rect = game_window.window_rect(target.hwnd)
+            except Exception:  # noqa: BLE001 - placement must never break the UI
+                game_rect = None
+        index = choose_free_screen(game_rect, screens)
+        if index is None:
+            return None
+        self._auto_placed = True
+        target_screen = screens[index]
+        rect = QRect(target_screen.x, target_screen.y,
+                     target_screen.width, target_screen.height)
+        current = self.screen()
+        already_there = current is not None and current.geometry() == rect
+        if not already_there:
+            self.setGeometry(rect)
+        self.showMaximized()
+        side = "主屏" if target_screen.primary else "副屏"
+        reason = "游戏在另一块屏幕" if game_rect is not None else "双屏布局"
+        self.statusBar().showMessage(
+            f"已最大化到{side}（{reason}）· {target_screen.width}×{target_screen.height}",
+            7000)
+        return index
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt API
+        super().showEvent(event)
+        if getattr(self, "_first_show", False):
+            return
+        self._first_show = True
+        QTimer.singleShot(0, self.auto_place_on_free_screen)
+
     def refresh_game(self) -> None:
         window = find_game_window(self.settings.process_name)
+        if window is None and (self.settings.window_title or self.settings.process_name):
+            try:
+                target = game_window.resolve(self.settings.process_name,
+                                             self.settings.window_title)
+            except Exception:  # noqa: BLE001 - enumeration is optional
+                target = None
+            if target is not None:
+                window = WindowInfo(target.hwnd, target.pid, target.process, target.title)
         if window is None:
             self.dashboard.update_game(None)
             self.game_page.set_window(None)
@@ -571,6 +819,12 @@ class MainWindow(QMainWindow):
             self._last_game_integrity = integrity_label(window.pid)
         self.dashboard.update_game(window, self._last_game_integrity)
         self.game_page.set_window(window)
+        if not self._auto_placed:
+            try:
+                rect = game_window.window_rect(window.hwnd)
+            except Exception:  # noqa: BLE001 - window may close mid-refresh
+                rect = None
+            self.auto_place_on_free_screen(game_rect=rect)
 
     def refresh_all(self) -> None:
         if hasattr(self, "health_monitor"):
@@ -598,6 +852,12 @@ class MainWindow(QMainWindow):
                                     "请先点击“停止”或按 Ctrl+F12 停止 Client，再退出 GUI。")
             event.ignore()
             return
+        if self.discord is not None:
+            self.discord.stop()
+        self.hotkeys.unregister()
+        self.input_lock.set_enabled(False)
+        self.input_lock.stop()
+        self.focus_timer.stop()
         try:
             self._persist_settings()
         except Exception:

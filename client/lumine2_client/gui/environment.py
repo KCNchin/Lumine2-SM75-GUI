@@ -219,3 +219,81 @@ def summarize(results: list[CheckResult]) -> tuple[int, int, int]:
     warn = sum(1 for item in results if item.status == WARN)
     fail = sum(1 for item in results if item.status == FAIL)
     return ok, warn, fail
+
+
+@dataclass(frozen=True)
+class DetectedPaths:
+    """Where the running unit says the server and the model live."""
+
+    distro: str
+    server_dir: str
+    model_dir: str
+    source: str
+    problems: tuple[str, ...] = ()
+    raw: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+    def summary(self) -> str:
+        state = "校验通过" if self.ok else "；".join(self.problems)
+        return (f"来源：{self.source} · server={self.server_dir} · "
+                f"model={self.model_dir} · {state}")
+
+
+def parse_unit_paths(unit_text: str, distro: str = "") -> DetectedPaths:
+    """Extract WorkingDirectory and MODEL_PATH from a systemd unit file."""
+    server_dir = model_dir = ""
+    for raw in (unit_text or "").splitlines():
+        line = raw.strip()
+        if line.startswith("WorkingDirectory="):
+            server_dir = line.split("=", 1)[1].strip()
+        elif line.startswith("Environment="):
+            value = line.split("=", 1)[1].strip().strip('"')
+            if value.startswith("MODEL_PATH="):
+                model_dir = value.split("=", 1)[1].strip().strip('"')
+    problems: list[str] = []
+    if not server_dir:
+        problems.append("单元里没有 WorkingDirectory")
+    if not model_dir:
+        problems.append("单元里没有 MODEL_PATH")
+    return DetectedPaths(distro or "?", server_dir, model_dir,
+                         f"systemd 单元 {SERVICE_NAME}", tuple(problems), unit_text or "")
+
+
+def detect_paths(distro: str, *, runner=None) -> DetectedPaths:
+    """Read the unit file the service actually runs from."""
+    run = runner or globals()["run"]
+    script = (f"p=$(systemctl show -p FragmentPath --value {SERVICE_NAME}); "
+              f'[ -n "$p" ] && cat "$p"')
+    code, output = run([WSL_EXE, "-d", distro, "-u", "root", "--", "bash", "-lc", script],
+                       timeout=20)
+    if code != 0 or "WorkingDirectory=" not in output:
+        return DetectedPaths(distro, "", "", "未找到 systemd 单元",
+                             (output[-160:] or f"exit {code}",))
+    detected = parse_unit_paths(output, distro)
+    return DetectedPaths(distro, detected.server_dir, detected.model_dir,
+                         detected.source, detected.problems, output)
+
+
+def verify_paths(distro: str, server_dir: str, model_dir: str, *, runner=None) -> list[str]:
+    """Return human-readable problems for a chosen pair of directories."""
+    run = runner or globals()["run"]
+    command = (
+        f"test -f {server_dir}/sash/server.py && echo server:ok || echo server:missing; "
+        f"test -x {server_dir}/.venv/bin/python && echo venv:ok || echo venv:missing; "
+        f"test -d {model_dir} && echo model:ok || echo model:missing"
+    )
+    code, output = run([WSL_EXE, "-d", distro, "--", "bash", "-lc", command], timeout=20)
+    if code != 0:
+        return [output[-160:] or f"exit {code}"]
+    seen = set((output or "").split())
+    problems: list[str] = []
+    if "server:ok" not in seen:
+        problems.append(f"{server_dir} 缺少 sash/server.py")
+    if "venv:ok" not in seen:
+        problems.append(f"{server_dir}/.venv 不可用")
+    if "model:ok" not in seen:
+        problems.append(f"{model_dir} 不存在")
+    return problems
